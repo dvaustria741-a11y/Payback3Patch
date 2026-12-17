@@ -45,6 +45,9 @@ else
   java -jar "$APKTOOL_JAR" b -o "$WORK/stage/base.apk" "$WORK/decoded"
 fi
 
+# Shader patch (sharper final image). Edits Shaders.pack inside base.apk; apksigner re-signs below.
+python3 "$ROOT/scripts/patch_shaders.py" "$WORK/stage/base.apk"
+
 # 16 KB page alignment needs build-tools 35+; fall back to 4 KB page alignment.
 if "$ZIPALIGN" 2>&1 | grep -q -- '-P'; then ZA_FLAGS=(-P 16 -f); else ZA_FLAGS=(-p -f); fi
 echo "zipalign flags: ${ZA_FLAGS[*]}"
