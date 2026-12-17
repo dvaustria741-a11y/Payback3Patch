@@ -14,8 +14,11 @@ on:
         type: boolean
         default: false
   push:
-    paths:
-      - 'patches/*.patch'
+    branches: [main]
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

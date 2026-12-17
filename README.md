@@ -33,3 +33,8 @@ Split APKs Installer (SAI), or on a PC: unzip it and run `adb install-multiple *
 ## Patches
 
 `patches/*.patch`, see `patches/README.md`. `scripts/build.sh` is the whole build.
+
+
+## Auto-build
+Every push to `main` builds and signs the patched split set in GitHub Actions (no manual run needed).
+Manual run: Actions > Build patched Payback 3 > Run workflow (optional `taa_min_weight`, default 0.2).
