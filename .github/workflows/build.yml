@@ -1,0 +1,107 @@
+name: Build patched Payback 3
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Release tag that holds the original .apks
+        default: base-apk
+      merge_single_apk:
+        description: Also merge the signed splits into one APK (optional, untested)
+        type: boolean
+        default: false
+  push:
+    paths:
+      - 'patches/*.patch'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      JAVA_TOOL_OPTIONS: -Xmx6g
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Check signing secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          for v in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            [ -n "${!v}" ] || { echo "::error::repo secret $v is not set"; exit 1; }
+          done
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+
+      - name: Download the original .apks from the release
+        run: |
+          TAG="${{ github.event.inputs.release_tag || 'base-apk' }}"
+          mkdir -p input
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.apks' --dir input
+          ls -la input
+          [ "$(ls input/*.apks | wc -l)" -eq 1 ] || { echo "::error::expected exactly one .apks on release $TAG"; exit 1; }
+
+      - name: Fetch apktool (latest release, version is logged)
+        run: |
+          mkdir -p tools
+          gh release download --repo iBotPeaches/Apktool --pattern 'apktool_*.jar' --dir tools
+          ls tools
+          echo "APKTOOL_JAR=$(ls "$PWD"/tools/apktool_*.jar | head -1)" >> "$GITHUB_ENV"
+
+      - name: Locate Android build-tools
+        run: |
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          echo "using $BT"
+          {
+            echo "ZIPALIGN=$BT/zipalign"
+            echo "APKSIGNER=$BT/apksigner"
+            echo "AAPT2=$BT/aapt2"
+          } >> "$GITHUB_ENV"
+
+      - name: Build and sign
+        env:
+          KEYSTORE: ${{ runner.temp }}/release.jks
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.KEY_PASSWORD }}
+        run: scripts/build.sh input/*.apks
+
+      - name: Merge into a single APK (optional)
+        if: ${{ github.event.inputs.merge_single_apk == 'true' }}
+        continue-on-error: true
+        env:
+          KEYSTORE: ${{ runner.temp }}/release.jks
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          gh release download --repo REAndroid/APKEditor --pattern '*.jar' --dir tools
+          ls tools
+          EDITOR_JAR="$(ls "$PWD"/tools/APKEditor*.jar | head -1)"
+          java -jar "$EDITOR_JAR" m -i work/signed -o work/merged-unsigned.apk
+          "$ZIPALIGN" -f -p 4 work/merged-unsigned.apk out/Payback3-patched-signed-merged.apk
+          "$APKSIGNER" sign --ks "$KEYSTORE" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:KS_PASS --key-pass env:KEY_PASS \
+            --v1-signing-enabled false out/Payback3-patched-signed-merged.apk
+          "$APKSIGNER" verify --print-certs out/Payback3-patched-signed-merged.apk
+
+      - name: Remove keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Payback3-patched-signed
+          path: out/*
+          retention-days: 14

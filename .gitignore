@@ -1,0 +1,6 @@
+work/
+out/
+*.jks
+*.keystore
+*.apks
+*.apk

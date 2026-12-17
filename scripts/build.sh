@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Rebuilds the Payback 3 split set: applies patches/*.patch to the decoded base.apk
+# (if any exist), then zipaligns and signs every split with the same key.
+# Required env: APKTOOL_JAR, ZIPALIGN, APKSIGNER, AAPT2, KEYSTORE, KS_PASS, KEY_ALIAS, KEY_PASS
+set -euo pipefail
+
+# Provenance: read from the uploaded Payback_3_3_0_2.apks (base.apk manifest), not assumed.
+EXPECTED_PACKAGE="net.apex_designs.pb3"
+EXPECTED_VERSION_CODE="19"
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+WORK="$ROOT/work"
+OUT="$ROOT/out"
+IN_APKS="${1:?usage: scripts/build.sh <input.apks>}"
+
+for v in APKTOOL_JAR ZIPALIGN APKSIGNER AAPT2 KEYSTORE KS_PASS KEY_ALIAS KEY_PASS; do
+  [ -n "${!v:-}" ] || { echo "::error::missing env $v"; exit 1; }
+done
+[ -f "$KEYSTORE" ] || { echo "::error::keystore not found: $KEYSTORE"; exit 1; }
+
+rm -rf "$WORK" "$OUT"
+mkdir -p "$WORK/in" "$WORK/stage" "$WORK/signed" "$OUT"
+unzip -q "$IN_APKS" -d "$WORK/in"
+[ -f "$WORK/in/base.apk" ] || { echo "::error::no base.apk inside $IN_APKS"; ls "$WORK/in"; exit 1; }
+
+# Validate input identity before touching anything.
+pkg="$("$AAPT2" dump packagename "$WORK/in/base.apk")"
+vcode="$("$AAPT2" dump badging "$WORK/in/base.apk" | sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p")"
+echo "input: package=$pkg versionCode=$vcode"
+[ "$pkg" = "$EXPECTED_PACKAGE" ] || { echo "::error::package $pkg != $EXPECTED_PACKAGE"; exit 1; }
+[ "$vcode" = "$EXPECTED_VERSION_CODE" ] || { echo "::error::versionCode $vcode != $EXPECTED_VERSION_CODE (patches target the build in this repo's README)"; exit 1; }
+
+cp "$WORK"/in/*.apk "$WORK/stage/"
+
+shopt -s nullglob
+patch_files=("$ROOT"/patches/*.patch)
+if [ "${#patch_files[@]}" -eq 0 ]; then
+  echo "no patches/*.patch found: repackage and re-sign only"
+else
+  java -jar "$APKTOOL_JAR" d -f -o "$WORK/decoded" "$WORK/in/base.apk"
+  for p in "${patch_files[@]}"; do
+    echo "applying $(basename "$p")"
+    (cd "$WORK/decoded" && patch -p1 --no-backup-if-mismatch < "$p")
+  done
+  java -jar "$APKTOOL_JAR" b -o "$WORK/stage/base.apk" "$WORK/decoded"
+fi
+
+# 16 KB page alignment needs build-tools 35+; fall back to 4 KB page alignment.
+if "$ZIPALIGN" 2>&1 | grep -q -- '-P'; then ZA_FLAGS=(-P 16 -f); else ZA_FLAGS=(-p -f); fi
+echo "zipalign flags: ${ZA_FLAGS[*]}"
+
+for f in "$WORK"/stage/*.apk; do
+  n="$(basename "$f")"
+  "$ZIPALIGN" "${ZA_FLAGS[@]}" 4 "$f" "$WORK/signed/$n"
+  KS_PASS="$KS_PASS" KEY_PASS="$KEY_PASS" "$APKSIGNER" sign \
+    --ks "$KEYSTORE" --ks-key-alias "$KEY_ALIAS" \
+    --ks-pass env:KS_PASS --key-pass env:KEY_PASS \
+    --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true \
+    "$WORK/signed/$n"
+done
+
+# Every split must carry the same signer or the install is rejected.
+certs="$(for f in "$WORK"/signed/*.apk; do "$APKSIGNER" verify --print-certs "$f" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1; done | sort -u)"
+[ "$(printf '%s\n' "$certs" | wc -l)" -eq 1 ] || { echo "::error::splits have different signers"; exit 1; }
+echo "signer SHA-256: $certs"
+
+# Flat zip, same layout as the input .apks (installable by Split APKs Installer / adb install-multiple).
+(cd "$WORK/signed" && zip -0 -X -q "$OUT/Payback3-patched-signed.apks" ./*.apk)
+ls -la "$OUT"
