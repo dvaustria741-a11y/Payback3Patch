@@ -5,7 +5,7 @@ Pack = 13-byte LZMA-alone header + raw LZMA1 stream. Decompressed: 'PBSL', ver, 
 then count x (nameOff, off, size) u32 triples; each blob is a SPIR-V module.
 Patches keep every module the same size, so table offsets stay valid.
 """
-import lzma, struct, sys
+import lzma, os, struct, sys
 
 def words(b): return list(struct.unpack('<%dI' % (len(b)//4), b))
 
@@ -16,56 +16,76 @@ def insns(w):
         yield i, w[i] & 0xFFFF, n
         i += n
 
-def patch_tonemap_softmix(blob):
-    """TonemapLens_frag*: col = mix(col, SoftTex, sheet.x)  ->  mix(col, col, sheet.x) = col."""
+def patch_taa_floor(blob):
+    """TAA_frag: weight = min(1, weight + motion.z)  ->  weight = max(that, K).
+    K = env P3_TAA_MIN (default 0.2). Higher K = sharper, less ghosting, more shimmer.
+    Costs one FMax per pixel."""
+    K = float(os.environ.get('P3_TAA_MIN', '0.2'))
     w = words(blob)
-    name = {}; var_soft = None
+    var_w = None; f32 = None
     for i, op, n in insns(w):
-        if op == 5 and n >= 3:  # OpName
+        if op == 5 and n >= 3:
             s = struct.pack('<%dI' % (n-2), *w[i+2:i+n]).split(b'\0')[0].decode()
-            name[w[i+1]] = s
-            if s == 'U_SoftTex': var_soft = w[i+1]
-    assert var_soft, 'U_SoftTex not found'
-    load = {}; samp = {}; shuf = {}; fmix_set = None
+            if s == 'weight': var_w = w[i+1]
+        if op == 22 and w[i+2] == 32 and f32 is None: f32 = w[i+1]   # OpTypeFloat 32
+    assert var_w and f32, 'weight/float type not found'
+    fmin = {}
     for i, op, n in insns(w):
-        if op == 61 and w[i+3] == var_soft: load[w[i+2]] = i          # OpLoad of SoftTex
-        if op == 87 and w[i+3] in load: samp[w[i+2]] = i               # OpImageSampleImplicitLod
-        if op == 79 and w[i+3] in samp: shuf[w[i+2]] = i               # OpVectorShuffle
-    hits = []
-    for i, op, n in insns(w):
-        if op == 12 and n == 8 and w[i+4] == 46 and w[i+6] in shuf:    # OpExtInst FMix x y a
-            hits.append(i)
-    assert len(hits) == 1, 'expected exactly one SoftTex FMix, got %d' % len(hits)
-    i = hits[0]
-    w[i+6] = w[i+5]   # y := x
+        if op == 12 and n == 7 and w[i+4] == 37: fmin[w[i+2]] = (w[i+1], w[i+3])  # FMin: id -> (type, set)
+    stores = [i for i, op, n in insns(w) if op == 62 and w[i+1] == var_w and w[i+2] in fmin]
+    assert len(stores) == 1, 'expected one FMin store to weight, got %d' % len(stores)
+    st = stores[0]
+    fmin_id = w[st+2]; ty, setid = fmin[fmin_id]
+    first_fn = next(i for i, op, n in insns(w) if op == 54)
+    bound = w[3]; cid, rid = bound, bound + 1
+    kbits = struct.unpack('<I', struct.pack('<f', K))[0]
+    w[st+2] = rid
+    w[st:st] = [(7 << 16) | 12, ty, rid, setid, 40, fmin_id, cid]      # %rid = FMax %fmin_id %K
+    assert st > first_fn
+    w[first_fn:first_fn] = [(4 << 16) | 43, f32, cid, kbits]            # %cid = OpConstant float K
+    w[3] = bound + 2
     return struct.pack('<%dI' % len(w), *w)
 
 PATCHES = {
-    'TonemapLens_frag.spv': patch_tonemap_softmix,
-    'TonemapLens_frag_EDR.spv': patch_tonemap_softmix,
+    'TAA_frag.spv': patch_taa_floor,
 }
 
 def main(path):
     raw = open(path, 'rb').read()
     props, dic, size = struct.unpack('<BIQ', raw[:13])
-    d = bytearray(lzma.LZMADecompressor(format=lzma.FORMAT_ALONE).decompress(raw))
+    d = lzma.LZMADecompressor(format=lzma.FORMAT_ALONE).decompress(raw)
     assert d[:4] == b'PBSL' and len(d) == size
     cnt = struct.unpack('<I', d[8:12])[0]
-    done = set()
+    ent = []
     for k in range(cnt):
         no, off, sz = struct.unpack('<3I', d[12+k*12:24+k*12])
-        nm = bytes(d[no:d.index(b'\0', no)]).decode()
+        nm = d[no:d.index(b'\0', no)].decode()
+        ent.append([no, off, sz, nm])
+    order = sorted(range(cnt), key=lambda k: ent[k][1])
+    base = ent[order[0]][1]
+    blobs = {}; done = set()
+    for k in order:
+        no, off, sz, nm = ent[k]
+        b = d[off:off+sz]
         if nm in PATCHES:
-            new = PATCHES[nm](bytes(d[off:off+sz]))
-            assert len(new) == sz
-            d[off:off+sz] = new; done.add(nm); print('patched', nm)
+            b = PATCHES[nm](b); done.add(nm); print('patched', nm, sz, '->', len(b))
+        blobs[k] = b
     assert done == set(PATCHES), 'missing: %s' % (set(PATCHES) - done)
+    out = bytearray(d[:base]); pos = base
+    for k in order:
+        out += b'\0' * (pos - len(out))
+        b = blobs[k]; ent[k][1] = pos; ent[k][2] = len(b)
+        out += b; pos = (len(out) + 15) & ~15
+    for k in range(cnt):
+        out[12+k*12:24+k*12] = struct.pack('<3I', ent[k][0], ent[k][1], ent[k][2])
+    out = bytes(out)
     f = [{'id': lzma.FILTER_LZMA1, 'dict_size': dic, 'lc': props % 9, 'lp': (props//9) % 5,
           'pb': props//45, 'preset': 9 | lzma.PRESET_EXTREME}]
-    out = raw[:13] + lzma.compress(bytes(d), format=lzma.FORMAT_RAW, filters=f)
-    assert lzma.LZMADecompressor(format=lzma.FORMAT_ALONE).decompress(out) == bytes(d)
-    open(path, 'wb').write(out)
-    print('wrote', path, len(out))
+    hdr = raw[:5] + struct.pack('<Q', len(out))
+    new = hdr + lzma.compress(out, format=lzma.FORMAT_RAW, filters=f)
+    assert lzma.LZMADecompressor(format=lzma.FORMAT_ALONE).decompress(new) == out
+    open(path, 'wb').write(new)
+    print('wrote', path, len(new))
 
 def patch_apk(apk):
     import zipfile, os, tempfile

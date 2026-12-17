@@ -6,6 +6,9 @@ on:
       release_tag:
         description: Release tag that holds the original .apks
         default: base-apk
+      taa_min_weight:
+        description: "TAA minimum new-frame weight (0.1 soft ... 0.5 sharp, default 0.2)"
+        default: '0.2'
       merge_single_apk:
         description: Also merge the signed splits into one APK (optional, untested)
         type: boolean
@@ -75,6 +78,7 @@ jobs:
           KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASS: ${{ secrets.KEY_PASSWORD }}
+          P3_TAA_MIN: ${{ inputs.taa_min_weight || '0.2' }}
         run: scripts/build.sh input/*.apks
 
       - name: Merge into a single APK (optional)
