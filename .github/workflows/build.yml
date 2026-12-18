@@ -7,11 +7,11 @@ on:
         description: Release tag that holds the v3.0.3 (versionCode 20) .apks with bundled HD textures
         default: base-apk
       taa_min_weight:
-        description: "TAA minimum new-frame weight (0.1 soft ... 0.7 sharper, default 0.7)"
-        default: '0.7'
+        description: "TAA minimum new-frame weight (0.1 soft ... 0.7 sharper but grainier, default 0.5)"
+        default: '0.5'
       mip_bias:
-        description: "Texture mip LOD bias (0 = off, -0.25, -0.5, -0.75, -1.0; more negative = sharper, default -0.5)"
-        default: '-0.5'
+        description: "Texture mip LOD bias (0 = off, -0.25, -0.5, -0.75, -1.0; more negative = sharper but shimmers, default -0.25)"
+        default: '-0.25'
       merge_single_apk:
         description: Also merge the signed splits into one APK (optional, untested)
         type: boolean
@@ -84,8 +84,8 @@ jobs:
           KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASS: ${{ secrets.KEY_PASSWORD }}
-          P3_TAA_MIN: ${{ inputs.taa_min_weight || '0.7' }}
-          P3_MIP_BIAS: ${{ inputs.mip_bias || '-0.5' }}
+          P3_TAA_MIN: ${{ inputs.taa_min_weight || '0.5' }}
+          P3_MIP_BIAS: ${{ inputs.mip_bias || '-0.25' }}
         run: scripts/build.sh input/*.apks
 
       - name: Merge into a single APK (optional)

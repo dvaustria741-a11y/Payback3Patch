@@ -18,9 +18,9 @@ def insns(w):
 
 def patch_taa_floor(blob):
     """TAA_frag: weight = min(1, weight + motion.z)  ->  weight = max(that, K).
-    K = env P3_TAA_MIN (default 0.7). Higher K = sharper, less ghosting, more shimmer.
+    K = env P3_TAA_MIN (default 0.7). Higher K = sharper, less ghosting, more shimmer and grain.
     Costs one FMax per pixel."""
-    K = float(os.environ.get('P3_TAA_MIN', '0.7'))
+    K = float(os.environ.get('P3_TAA_MIN', '0.5'))
     w = words(blob)
     var_w = None; f32 = None
     for i, op, n in insns(w):
@@ -46,8 +46,34 @@ def patch_taa_floor(blob):
     w[3] = bound + 2
     return struct.pack('<%dI' % len(w), *w)
 
+def patch_taa_floor_opt(blob):
+    """TAA_frag_Opt has no debug names. Same edit: the single scalar FMin(1.0, x) that clamps the
+    blend weight gets its result renamed and a FMax(that, K) defines the original id."""
+    K = float(os.environ.get('P3_TAA_MIN', '0.5'))
+    w = words(blob)
+    f32 = None; one = None
+    for i, op, n in insns(w):
+        if op == 22 and w[i+2] == 32 and f32 is None: f32 = w[i+1]
+    for i, op, n in insns(w):
+        if op == 43 and n == 4 and w[i+1] == f32 and w[i+3] == 0x3F800000: one = w[i+2]
+    assert f32 and one, 'float / 1.0 constant not found'
+    hits = [i for i, op, n in insns(w) if op == 12 and n == 7 and w[i+1] == f32 and w[i+4] == 37 and w[i+5] == one]
+    assert len(hits) == 1, 'expected one scalar FMin(1.0, x), got %d' % len(hits)
+    st = hits[0]
+    old_id, setid = w[st+2], w[st+3]
+    first_fn = next(i for i, op, n in insns(w) if op == 54)
+    bound = w[3]; nid, cid = bound, bound + 1
+    kbits = struct.unpack('<I', struct.pack('<f', K))[0]
+    w[st+2] = nid
+    w[st+7:st+7] = [(7 << 16) | 12, f32, old_id, setid, 40, nid, cid]    # %old = FMax %nid %K
+    assert st > first_fn
+    w[first_fn:first_fn] = [(4 << 16) | 43, f32, cid, kbits]
+    w[3] = bound + 2
+    return struct.pack('<%dI' % len(w), *w)
+
 PATCHES = {
     'TAA_frag.spv': patch_taa_floor,
+    'TAA_frag_Opt.spv': patch_taa_floor_opt,
 }
 
 def main(path):
