@@ -7,6 +7,12 @@ Patches keep every module the same size, so table offsets stay valid.
 """
 import lzma, os, struct, sys
 
+# P3_RUNTIME=1 (default): the TAA floor and indirect-blend constants are NaN-pattern sentinels that the game's
+# native hook (scripts/patch_menu.py) replaces in memory with the value chosen in Options > Graphics.
+RUNTIME = os.environ.get('P3_RUNTIME', '1') != '0'
+SENT_TAA = 0x7F8AB001
+SENT_IND = 0x7F8AB002
+
 def words(b): return list(struct.unpack('<%dI' % (len(b)//4), b))
 
 def insns(w):
@@ -38,7 +44,7 @@ def patch_taa_floor(blob):
     fmin_id = w[st+2]; ty, setid = fmin[fmin_id]
     first_fn = next(i for i, op, n in insns(w) if op == 54)
     bound = w[3]; cid, rid = bound, bound + 1
-    kbits = struct.unpack('<I', struct.pack('<f', K))[0]
+    kbits = SENT_TAA if RUNTIME else struct.unpack('<I', struct.pack('<f', K))[0]
     w[st+2] = rid
     w[st:st] = [(7 << 16) | 12, ty, rid, setid, 40, fmin_id, cid]      # %rid = FMax %fmin_id %K
     assert st > first_fn
@@ -63,7 +69,7 @@ def patch_taa_floor_opt(blob):
     old_id, setid = w[st+2], w[st+3]
     first_fn = next(i for i, op, n in insns(w) if op == 54)
     bound = w[3]; nid, cid = bound, bound + 1
-    kbits = struct.unpack('<I', struct.pack('<f', K))[0]
+    kbits = SENT_TAA if RUNTIME else struct.unpack('<I', struct.pack('<f', K))[0]
     w[st+2] = nid
     w[st+7:st+7] = [(7 << 16) | 12, f32, old_id, setid, 40, nid, cid]    # %old = FMax %nid %K
     assert st > first_fn
@@ -187,14 +193,14 @@ def patch_indirect_history(blob):
     P3_INDIRECT_INTERP (default 0.02; 0.08 = original)."""
     v = float(os.environ.get('P3_INDIRECT_INTERP', '0.02'))
     old = struct.unpack('<I', struct.pack('<f', 0.08))[0]
-    if abs(v - 0.08) < 1e-6: return blob
+    if abs(v - 0.08) < 1e-6 and not RUNTIME: return blob
     w = words(blob); f32 = f32_id(w)
     ids = [i for i, op, n in insns(w) if op == 43 and n == 4 and w[i+1] == f32 and w[i+3] == old]
     assert len(ids) == 1, 'expected one 0.08 constant, got %d' % len(ids)
     cid = w[ids[0]+2]
     uses = [i for i, op, n in insns(w) if op != 43 and op != 71 and cid in w[i+1:i+n]]
     assert len(uses) == 1, 'expected one use of 0.08, got %d' % len(uses)
-    w[ids[0]+3] = struct.unpack('<I', struct.pack('<f', v))[0]
+    w[ids[0]+3] = SENT_IND if RUNTIME else struct.unpack('<I', struct.pack('<f', v))[0]
     return struct.pack('<%dI' % len(w), *w)
 
 PATCHES = {

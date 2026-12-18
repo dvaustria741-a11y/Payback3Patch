@@ -1,0 +1,340 @@
+#!/usr/bin/env python3
+"""Patch libpayback3.so (arm64) inside split_config.arm64_v8a.apk: adds adjustable rows to Options > Graphics.
+
+New rows (type-35 cyclers like the existing ones):  MIP BIAS, TAA FLOOR, INDIRECT BLEND.
+  * The Graphics page node (RELR pointer at 0x5c3090) is re-pointed to a copy of its row table built at
+    startup in an extended .bss area (old 13 rows + 3 new rows + the end row), so the original table is untouched.
+  * Row values are u32 indices in .bss; they are saved to / loaded from P3Patch.ini (the game's own file API,
+    same folder as Payback.ini). Saved whenever the game saves Payback.ini (entry hook of fn 0x37c908).
+  * MIP BIAS: the sampler-creation site (mipLodBias store) reads the index and loads the float from a table.
+    Applies after a restart (samplers are made at launch).
+  * TAA FLOOR / INDIRECT BLEND: patch_shaders.py (P3_RUNTIME=1) leaves two sentinel float constants in the
+    shaders; a hook in front of both vkCreateShaderModule calls replaces them in the loaded SPIR-V with the
+    chosen value. Applies after a restart (shader modules are made at launch).
+  * Row/value labels use phrase ids 0x2000.. served by a hook on the phrase lookup (0x2fc988); supersedes
+    the small "120" hook from patch_fps.py (the "120" string is in the new table too).
+All code/data goes in a zero run in .rodata (inside the R+X segment). Sites verified for v3.0.3 (versionCode 20) only.
+Env: P3_RUNTIME (default 1, 0 = off).
+"""
+import os, struct, sys, zipfile
+
+LIB = 'lib/arm64-v8a/libpayback3.so'
+
+# ---- fixed addresses (v3.0.3 arm64) ------------------------------------------------------------
+CAVE = 0x81700                   # zero run 0x816fb..0x8313c in .rodata
+CAVE_END = 0x83100
+BSS_OLD_END = 0x537AE58          # p_vaddr 0x5d2400 + p_memsz 0x4da8a58
+BSS = (BSS_OLD_END + 15) & ~15   # our data block
+BSS_TABLE = BSS + 0x100
+BSS_IO = BSS + 0x400
+MEMSZ_ADD = 0x1000
+PHDR_LOAD3_MEMSZ = 0x40 + 3 * 0x38 + 0x28
+DATA_DELTA = 0x5b7650 - 0x5bb650                          # vaddr -> file offset inside .data.rel.ro
+NODE_PTR_FILEOFF = 0x5c3090 + DATA_DELTA   # RELR slot: file holds the unrelocated value
+OLD_TABLE = 0x5c2e00
+OLD_TERM = 0x5c2f38
+LOOKUP = 0x2fc988
+SAVE_FN = 0x37c908
+SAMPLER_CALL = 0x2e774c          # bl 0x118b6c (sampler creation entry)
+SAMPLER_FN = 0x118b6c
+SHADER_CALLS = (0x165b0c, 0x1665bc)
+PLT_CREATE_SHADER = 0x5b2d40
+F_OPEN, F_READ, F_WRITE, F_CLOSE = 0x114de8, 0x115110, 0x11793c, 0x115138
+MIP_SITES = [0x163480, 0x1642f4]
+MIP_SITE_WORD = 0x29000000 | (0x3A << 15) | (31 << 10) | (31 << 5) | 11   # stp w11, wzr, [sp,#0xe8]
+
+SENT_TAA = 0x7F8AB001            # NaN-pattern sentinels written by patch_shaders.py (P3_RUNTIME=1)
+SENT_IND = 0x7F8AB002
+MAGIC = 0x50335031               # "P3P1"
+
+# option tables: (strings, floats)
+MIP = ['Off', '-0.25', '-0.5', '-0.75', '-1.0']
+MIP_F = [0.0, -0.25, -0.5, -0.75, -1.0]
+TAA = ['0.1 (soft)', '0.2', '0.3', '0.4', '0.5', '0.6', '0.7 (sharp)']
+TAA_F = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7]
+IND = ['0.01 (smooth)', '0.02', '0.04', '0.08 (original)']
+IND_F = [0.01, 0.02, 0.04, 0.08]
+DEF_MIP, DEF_TAA, DEF_IND = 0, 0, 1
+
+ID_120 = 0x2000
+ID_ROW = {'mip': 0x2001, 'taa': 0x2002, 'ind': 0x2003}
+ID_OPT = {'mip': 0x2010, 'taa': 0x2020, 'ind': 0x2030}
+ROW_NAMES = {'mip': 'MIP BIAS', 'taa': 'TAA FLOOR', 'ind': 'INDIRECT BLEND'}
+VAL_OFF = {'mip': 4, 'taa': 8, 'ind': 12}
+
+
+# ---- tiny AArch64 encoder -----------------------------------------------------------------------
+def u32(x): return x & 0xFFFFFFFF
+
+def movz_w(rd, imm, lsl=0): return 0x52800000 | ((lsl // 16) << 21) | (imm << 5) | rd
+def movk_w(rd, imm, lsl=0): return 0x72800000 | ((lsl // 16) << 21) | (imm << 5) | rd
+def mov_x(rd, rm): return 0xAA0003E0 | (rm << 16) | rd
+def add_x_i(rd, rn, imm): assert 0 <= imm < 4096; return 0x91000000 | (imm << 10) | (rn << 5) | rd
+def add_w_i(rd, rn, imm): assert 0 <= imm < 4096; return 0x11000000 | (imm << 10) | (rn << 5) | rd
+def add_x_lsl(rd, rn, rm, sh): return 0x8B000000 | (rm << 16) | (sh << 10) | (rn << 5) | rd
+def subs_w_i(rd, rn, imm): return 0x71000000 | (imm << 10) | (rn << 5) | rd
+def subs_x_i(rd, rn, imm): return 0xF1000000 | (imm << 10) | (rn << 5) | rd
+def cmp_w_i(rn, imm): return subs_w_i(31, rn, imm)
+def cmp_w(rn, rm): return 0x6B00001F | (rm << 16) | (rn << 5)
+def ldr_x(rt, rn, off): assert off % 8 == 0; return 0xF9400000 | ((off // 8) << 10) | (rn << 5) | rt
+def str_x(rt, rn, off): assert off % 8 == 0; return 0xF9000000 | ((off // 8) << 10) | (rn << 5) | rt
+def ldr_w(rt, rn, off): assert off % 4 == 0; return 0xB9400000 | ((off // 4) << 10) | (rn << 5) | rt
+def str_w(rt, rn, off): assert off % 4 == 0; return 0xB9000000 | ((off // 4) << 10) | (rn << 5) | rt
+def ldr_x_post(rt, rn, imm): return 0xF8400400 | ((imm & 0x1FF) << 12) | (rn << 5) | rt
+def str_x_pre(rt, rn, imm): return 0xF8000C00 | ((imm & 0x1FF) << 12) | (rn << 5) | rt
+def ldr_w_post(rt, rn, imm): return 0xB8400400 | ((imm & 0x1FF) << 12) | (rn << 5) | rt
+def str_x_post(rt, rn, imm): return 0xF8000400 | ((imm & 0x1FF) << 12) | (rn << 5) | rt
+def stur_w(rt, rn, imm): return 0xB8000000 | ((imm & 0x1FF) << 12) | (rn << 5) | rt
+def ldr_w_reg_lsl2(rt, rn, rm): return 0xB8607800 | (rm << 16) | (rn << 5) | rt
+def stp_pre(rt, rt2, rn, off): return 0xA9800000 | (((off // 8) & 0x7F) << 15) | (rt2 << 10) | (rn << 5) | rt
+def ldp_post(rt, rt2, rn, off): return 0xA8C00000 | (((off // 8) & 0x7F) << 15) | (rt2 << 10) | (rn << 5) | rt
+def stp_off(rt, rt2, rn, off): return 0xA9000000 | (((off // 8) & 0x7F) << 15) | (rt2 << 10) | (rn << 5) | rt
+def ldp_off(rt, rt2, rn, off): return 0xA9400000 | (((off // 8) & 0x7F) << 15) | (rt2 << 10) | (rn << 5) | rt
+def lsr_x(rd, rn, sh): return 0xD3400000 | (sh << 16) | (63 << 10) | (rn << 5) | rd
+RET = 0xD65F03C0
+MOV_FP = 0x910003FD                                 # add x29, sp, #0
+NOP = 0xD503201F
+
+
+class Asm:
+    def __init__(self, base):
+        self.base = base; self.items = []; self.labels = {}
+    @property
+    def pc(self): return self.base + 4 * len(self.items)
+    def label(self, n): assert n not in self.labels; self.labels[n] = self.pc
+    def w(self, v): self.items.append(v)
+    def ref(self, fn): self.items.append(fn)       # fn(pc, labels) -> word
+    def b(self, t): self.ref(lambda pc, L, t=t: 0x14000000 | (((self._t(L, t) - pc) // 4) & 0x3FFFFFF))
+    def bl(self, t): self.ref(lambda pc, L, t=t: 0x94000000 | (((self._t(L, t) - pc) // 4) & 0x3FFFFFF))
+    def bcond(self, cond, t): self.ref(lambda pc, L, t=t: 0x54000000 | ((((self._t(L, t) - pc) // 4) & 0x7FFFF) << 5) | cond)
+    def cbz(self, rt, t): self.ref(lambda pc, L, t=t: 0xB4000000 | ((((self._t(L, t) - pc) // 4) & 0x7FFFF) << 5) | rt)
+    def cbnz(self, rt, t): self.ref(lambda pc, L, t=t: 0xB5000000 | ((((self._t(L, t) - pc) // 4) & 0x7FFFF) << 5) | rt)
+    def cbz_w(self, rt, t): self.ref(lambda pc, L, t=t: 0x34000000 | ((((self._t(L, t) - pc) // 4) & 0x7FFFF) << 5) | rt)
+    def cbnz_w(self, rt, t): self.ref(lambda pc, L, t=t: 0x35000000 | ((((self._t(L, t) - pc) // 4) & 0x7FFFF) << 5) | rt)
+    def adr(self, rd, t):
+        def f(pc, L, t=t):
+            d = self._t(L, t) - pc
+            assert -(1 << 20) <= d < (1 << 20)
+            return 0x10000000 | ((d & 3) << 29) | (((d >> 2) & 0x7FFFF) << 5) | rd
+        self.ref(f)
+    def adrp(self, rd, target):
+        def f(pc, L, target=target):
+            delta = ((target & ~0xFFF) - (pc & ~0xFFF)) >> 12
+            return 0x90000000 | ((delta & 3) << 29) | (((delta >> 2) & 0x7FFFF) << 5) | rd
+        self.ref(f)
+    def addr(self, rd, target):               # rd = target (page + low12)
+        self.adrp(rd, target); self.w(add_x_i(rd, rd, target & 0xFFF))
+    @staticmethod
+    def _t(L, t): return L[t] if isinstance(t, str) else t
+    def finish(self):
+        out = []
+        for i, it in enumerate(self.items):
+            out.append(u32(it(self.base + 4 * i, self.labels)) if callable(it) else u32(it))
+        return out
+
+
+def f32bits(x): return struct.unpack('<I', struct.pack('<f', x))[0]
+
+
+def build(site, bias_default_ok=True):
+    """Returns (cave_bytes_dict, patches) as list of (vaddr, bytes) writes to the .so file image."""
+    a = Asm(CAVE)
+    # ======================= ensure_loaded =======================
+    a.label('ensure')
+    a.w(stp_pre(29, 30, 31, -0x40)); a.w(MOV_FP)
+    a.w(stp_off(19, 20, 31, 0x10)); a.w(stp_off(21, 22, 31, 0x20))
+    a.addr(19, BSS)
+    a.w(ldr_w(8, 19, 0)); a.cbnz_w(8, 'ens_done')
+    a.w(movz_w(8, 1)); a.w(str_w(8, 19, 0))
+    a.w(movz_w(8, DEF_MIP)); a.w(str_w(8, 19, VAL_OFF['mip']))
+    a.w(movz_w(8, DEF_TAA)); a.w(str_w(8, 19, VAL_OFF['taa']))
+    a.w(movz_w(8, DEF_IND)); a.w(str_w(8, 19, VAL_OFF['ind']))
+    # copy header + 12 rows (13*24 = 312 bytes = 39 qwords) of the original table
+    a.addr(20, OLD_TABLE)
+    a.addr(21, BSS_TABLE)
+    a.w(movz_w(8, 39))
+    a.label('cp'); a.w(ldr_x_post(9, 20, 8)); a.w(str_x_post(9, 21, 8)); a.w(subs_w_i(8, 8, 1)); a.bcond(1, 'cp')
+    # x21 now = BSS_TABLE + 312 (row 13). three new rows
+    for k, name in enumerate(('mip', 'taa', 'ind')):
+        o = 24 * k
+        a.w(movz_w(8, 35)); a.w(str_w(8, 21, o))
+        a.w(movz_w(8, ID_ROW[name])); a.w(str_w(8, 21, o + 4))
+        a.adr(8, 'opt_' + name); a.w(str_x(8, 21, o + 8))
+        a.w(add_x_i(8, 19, VAL_OFF[name])); a.w(str_x(8, 21, o + 16))
+    # end row (type 34)
+    a.addr(9, OLD_TERM)
+    for q in range(3):
+        a.w(ldr_x(10, 9, 8 * q)); a.w(str_x(10, 21, 72 + 8 * q))
+    # read P3Patch.ini
+    a.adr(0, 'fname'); a.w(movz_w(1, 2)); a.bl(F_OPEN); a.cbz(0, 'ens_done')
+    a.w(mov_x(20, 0))
+    a.w(add_x_i(1, 19, 0x400)); a.w(movz_w(2, 16)); a.bl(F_READ)
+    a.w(cmp_w_i(0, 1)); a.bcond(1, 'ens_close')
+    a.w(ldr_w(8, 19, 0x400)); a.w(movz_w(9, MAGIC & 0xFFFF)); a.w(movk_w(9, MAGIC >> 16, 16))
+    a.w(cmp_w(8, 9)); a.bcond(1, 'ens_close')
+    for name, n in (('mip', len(MIP)), ('taa', len(TAA)), ('ind', len(IND))):
+        off = VAL_OFF[name]
+        a.w(ldr_w(8, 19, 0x400 + off)); a.w(cmp_w_i(8, n)); a.bcond(2, 'skip_' + name)   # b.hs
+        a.w(str_w(8, 19, off)); a.label('skip_' + name)
+    a.label('ens_close'); a.w(mov_x(0, 20)); a.bl(F_CLOSE)
+    a.label('ens_done')
+    a.w(ldp_off(19, 20, 31, 0x10)); a.w(ldp_off(21, 22, 31, 0x20)); a.w(ldp_post(29, 30, 31, 0x40)); a.w(RET)
+
+    # ======================= save_cfg =======================
+    a.label('save_cfg')
+    a.w(stp_pre(29, 30, 31, -0x30)); a.w(MOV_FP); a.w(stp_off(19, 20, 31, 0x10))
+    a.bl('ensure')
+    a.addr(19, BSS)
+    a.w(movz_w(8, MAGIC & 0xFFFF)); a.w(movk_w(8, MAGIC >> 16, 16)); a.w(str_w(8, 19, 0x400))
+    for name in ('mip', 'taa', 'ind'):
+        a.w(ldr_w(8, 19, VAL_OFF[name])); a.w(str_w(8, 19, 0x400 + VAL_OFF[name]))
+    a.adr(0, 'fname'); a.w(movz_w(1, 3)); a.bl(F_OPEN); a.cbz(0, 'sv_done')
+    a.w(mov_x(20, 0)); a.w(add_x_i(1, 19, 0x400)); a.w(movz_w(2, 16)); a.bl(F_WRITE)
+    a.w(mov_x(0, 20)); a.bl(F_CLOSE)
+    a.label('sv_done'); a.w(ldp_off(19, 20, 31, 0x10)); a.w(ldp_post(29, 30, 31, 0x30)); a.w(RET)
+
+    # ======================= hook: SAVE_FN entry =======================
+    a.label('h_save')
+    a.w(stp_pre(29, 30, 31, -0x50))
+    a.w(stp_off(0, 1, 31, 0x10)); a.w(stp_off(2, 3, 31, 0x20)); a.w(stp_off(4, 5, 31, 0x30)); a.w(stp_off(6, 7, 31, 0x40))
+    a.bl('save_cfg')
+    a.w(ldp_off(0, 1, 31, 0x10)); a.w(ldp_off(2, 3, 31, 0x20)); a.w(ldp_off(4, 5, 31, 0x30)); a.w(ldp_off(6, 7, 31, 0x40))
+    a.w(ldp_post(29, 30, 31, 0x50))
+    a.w(stp_pre(29, 30, 31, -0x40))                     # displaced first instruction of SAVE_FN
+    a.b(SAVE_FN + 4)
+
+    # ======================= hook: before sampler creation =======================
+    a.label('h_samp')
+    a.w(stp_pre(29, 30, 31, -0x50))
+    a.w(stp_off(0, 1, 31, 0x10)); a.w(stp_off(2, 3, 31, 0x20)); a.w(stp_off(4, 5, 31, 0x30)); a.w(stp_off(6, 7, 31, 0x40))
+    a.bl('ensure')
+    a.w(ldp_off(0, 1, 31, 0x10)); a.w(ldp_off(2, 3, 31, 0x20)); a.w(ldp_off(4, 5, 31, 0x30)); a.w(ldp_off(6, 7, 31, 0x40))
+    a.w(ldp_post(29, 30, 31, 0x50))
+    a.b(SAMPLER_FN)
+
+    # ======================= hook: before vkCreateShaderModule =======================
+    a.label('h_shader')
+    a.w(stp_pre(29, 30, 31, -0x50)); a.w(MOV_FP)
+    a.w(stp_off(0, 1, 31, 0x10)); a.w(stp_off(2, 3, 31, 0x20))
+    a.bl('ensure')
+    a.w(ldr_x(1, 31, 0x18))                              # x1 = VkShaderModuleCreateInfo*
+    a.w(ldr_x(9, 1, 0x20)); a.w(ldr_x(10, 1, 0x18)); a.w(lsr_x(10, 10, 2))
+    a.cbz(9, 'hs_done'); a.cbz(10, 'hs_done')
+    a.addr(11, BSS)
+    a.w(ldr_w(12, 11, VAL_OFF['taa'])); a.adr(13, 'tab_taa'); a.w(ldr_w_reg_lsl2(12, 13, 12))
+    a.w(ldr_w(14, 11, VAL_OFF['ind'])); a.adr(13, 'tab_ind'); a.w(ldr_w_reg_lsl2(13, 13, 14))
+    a.w(movz_w(14, SENT_TAA & 0xFFFF)); a.w(movk_w(14, SENT_TAA >> 16, 16))
+    a.w(movz_w(15, SENT_IND & 0xFFFF)); a.w(movk_w(15, SENT_IND >> 16, 16))
+    a.label('hs_loop')
+    a.w(ldr_w_post(16, 9, 4))
+    a.w(cmp_w(16, 14)); a.bcond(1, 'hs_n1'); a.w(stur_w(12, 9, -4)); a.b('hs_next')
+    a.label('hs_n1'); a.w(cmp_w(16, 15)); a.bcond(1, 'hs_next'); a.w(stur_w(13, 9, -4))
+    a.label('hs_next'); a.w(subs_x_i(10, 10, 1)); a.bcond(1, 'hs_loop')
+    a.label('hs_done')
+    a.w(ldp_off(0, 1, 31, 0x10)); a.w(ldp_off(2, 3, 31, 0x20)); a.w(ldp_post(29, 30, 31, 0x50))
+    a.b(PLT_CREATE_SHADER)
+
+    # ======================= hook: phrase lookup =======================
+    a.label('h_phrase')
+    a.w(0x51151C09)                                      # sub w9,w0,#0x547   (displaced original instruction)
+    a.w(0x51000000 | ((0x2000 >> 12) << 10) | (1 << 22) | (0 << 5) | 10)   # sub w10,w0,#2,lsl#12   (w0-0x2000)
+    a.w(cmp_w_i(10, 0x40)); a.bcond(2, 'ph_orig')       # b.hs
+    a.adr(0, 'strtab'); a.w(add_x_lsl(0, 0, 10, 4)); a.w(RET)
+    a.label('ph_orig'); a.b(LOOKUP + 4)
+
+    # ======================= hook: mipLodBias store =======================
+    a.label('h_mip')
+    a.w(str_x_pre(9, 31, -16))
+    a.adrp(10, BSS); a.w(ldr_w(10, 10, (BSS & 0xFFF) + VAL_OFF['mip']))
+    a.adr(9, 'tab_mip'); a.w(ldr_w_reg_lsl2(10, 9, 10))
+    a.w(ldr_x_post(9, 31, 16))
+    a.w(0x29000000 | (0x3A << 15) | (10 << 10) | (31 << 5) | 11)     # stp w11, w10, [sp,#0xe8]
+    a.b(site + 4)
+
+    # ---- data (16-aligned) ----
+    while (a.pc & 15): a.w(0)
+    a.label('fname')
+    fn = b'P3Patch.ini\0'; fn += b'\0' * (-len(fn) % 4)
+    for i in range(0, len(fn), 4): a.w(struct.unpack_from('<I', fn, i)[0])
+    while (a.pc & 15): a.w(0)
+    for name, fl in (('mip', MIP_F), ('taa', TAA_F), ('ind', IND_F)):
+        a.label('tab_' + name)
+        for v in fl: a.w(f32bits(v))
+        while (a.pc & 15): a.w(0)
+    for name, opts in (('mip', MIP), ('taa', TAA), ('ind', IND)):
+        a.label('opt_' + name)
+        for k in range(len(opts)): a.w(ID_OPT[name] + k)
+        a.w(0xFFFFFFFF)
+        while (a.pc & 15): a.w(0)
+    a.label('strtab')
+    ent = [b''] * 0x40
+    ent[0] = b'120'
+    for name in ('mip', 'taa', 'ind'):
+        ent[ID_ROW[name] - 0x2000] = ROW_NAMES[name].encode()
+    for name, opts in (('mip', MIP), ('taa', TAA), ('ind', IND)):
+        for k, s in enumerate(opts): ent[ID_OPT[name] - 0x2000 + k] = s.encode()
+    blob = b''
+    for s in ent:
+        assert len(s) <= 15, s
+        blob += s + b'\0' * (16 - len(s))
+    for i in range(0, len(blob), 4): a.w(struct.unpack_from('<I', blob, i)[0])
+    words = a.finish()
+    assert a.pc <= CAVE_END, 'cave overflow %x' % a.pc
+    return words, a.labels
+
+
+def b_(src, dst):
+    off = (dst - src) // 4
+    assert -(1 << 25) <= off < (1 << 25)
+    return 0x14000000 | (off & 0x3FFFFFF)
+
+
+def bl_(src, dst):
+    return 0x94000000 | (b_(src, dst) & 0x3FFFFFF)
+
+
+def w(d, a): return struct.unpack_from('<I', d, a)[0]
+def put(d, a, v): struct.pack_into('<I', d, a, v & 0xFFFFFFFF)
+
+
+def patch_so(data):
+    d = bytearray(data)
+    site = next((s for s in MIP_SITES if w(d, s) == MIP_SITE_WORD), None)
+    assert site is not None, 'mipLodBias site not found (wrong game version?)'
+    assert w(d, SAVE_FN) == 0xA9BC7BFD, 'save fn prologue changed'          # stp x29,x30,[sp,#-0x40]!
+    assert w(d, SAMPLER_CALL) == bl_(SAMPLER_CALL, SAMPLER_FN), 'sampler call changed'
+    for c in SHADER_CALLS:
+        assert w(d, c) == bl_(c, PLT_CREATE_SHADER), 'shader call changed at %x' % c
+    assert struct.unpack_from('<Q', d, NODE_PTR_FILEOFF)[0] == OLD_TABLE, 'page node pointer changed'
+    assert w(d, OLD_TERM + DATA_DELTA) == 34 and w(d, OLD_TABLE + 24 + DATA_DELTA) == 35
+    assert all(x == 0 for x in struct.unpack_from('<%dB' % (CAVE_END - CAVE), d, CAVE)), 'cave not empty'
+    words, L = build(site)
+    for i, v in enumerate(words): put(d, CAVE + 4 * i, v)
+    put(d, SAVE_FN, b_(SAVE_FN, L['h_save']))
+    put(d, SAMPLER_CALL, bl_(SAMPLER_CALL, L['h_samp']))
+    for c in SHADER_CALLS: put(d, c, bl_(c, L['h_shader']))
+    put(d, LOOKUP, b_(LOOKUP, L['h_phrase']))
+    put(d, site, b_(site, L['h_mip']))
+    struct.pack_into('<Q', d, NODE_PTR_FILEOFF, BSS_TABLE)
+    memsz = struct.unpack_from('<Q', d, PHDR_LOAD3_MEMSZ)[0]
+    assert memsz == 0x4da8a58, 'unexpected .bss size'
+    struct.pack_into('<Q', d, PHDR_LOAD3_MEMSZ, memsz + MEMSZ_ADD)
+    return bytes(d)
+
+
+def patch_apk(apk):
+    out = apk + '.new'
+    with zipfile.ZipFile(apk) as zi, zipfile.ZipFile(out, 'w') as zo:
+        for info in zi.infolist():
+            data = zi.read(info.filename)
+            if info.filename == LIB:
+                data = patch_so(data)
+                print('patched', LIB, 'Graphics rows: MIP BIAS / TAA FLOOR / INDIRECT BLEND')
+            zo.writestr(info, data, compress_type=info.compress_type)
+    os.replace(out, apk)
+
+
+if __name__ == '__main__':
+    if os.environ.get('P3_RUNTIME', '1') == '0':
+        print('runtime graphics rows disabled'); sys.exit(0)
+    patch_apk(sys.argv[1])
