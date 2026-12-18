@@ -2,6 +2,7 @@
 """Patch libpayback3.so (arm64) inside split_config.arm64_v8a.apk: adds adjustable rows to Options > Graphics.
 
 New rows (type-35 cyclers like the existing ones):  MIP BIAS, TAA FLOOR, INDIRECT BLEND.
+  * The table is built by a constructor hooked into init_array[0] (before any game code), and again lazily.
   * The Graphics page node (RELR pointer at 0x5c3090) is re-pointed to a copy of its row table built at
     startup in an extended .bss area (old 13 rows + 3 new rows + the end row), so the original table is untouched.
   * Row values are u32 indices in .bss; they are saved to / loaded from P3Patch.ini (the game's own file API,
@@ -45,6 +46,8 @@ MIP_SITE_WORD = 0x29000000 | (0x3A << 15) | (31 << 10) | (31 << 5) | 11   # stp 
 
 SENT_TAA = 0x7F8AB001            # NaN-pattern sentinels written by patch_shaders.py (P3_RUNTIME=1)
 SENT_IND = 0x7F8AB002
+CTOR0_ORIG = 0x5adcd4             # first init_array entry (RELR slot at 0x5c92d0)
+CTOR0_FILEOFF = 0x5c92d0 + (0x5b7650 - 0x5bb650)
 MAGIC = 0x50335031               # "P3P1"
 
 # option tables: (strings, floats)
@@ -149,22 +152,7 @@ def build(site, bias_default_ok=True):
     a.w(movz_w(8, DEF_MIP)); a.w(str_w(8, 19, VAL_OFF['mip']))
     a.w(movz_w(8, DEF_TAA)); a.w(str_w(8, 19, VAL_OFF['taa']))
     a.w(movz_w(8, DEF_IND)); a.w(str_w(8, 19, VAL_OFF['ind']))
-    # copy header + 12 rows (13*24 = 312 bytes = 39 qwords) of the original table
-    a.addr(20, OLD_TABLE)
-    a.addr(21, BSS_TABLE)
-    a.w(movz_w(8, 39))
-    a.label('cp'); a.w(ldr_x_post(9, 20, 8)); a.w(str_x_post(9, 21, 8)); a.w(subs_w_i(8, 8, 1)); a.bcond(1, 'cp')
-    # x21 now = BSS_TABLE + 312 (row 13). three new rows
-    for k, name in enumerate(('mip', 'taa', 'ind')):
-        o = 24 * k
-        a.w(movz_w(8, 35)); a.w(str_w(8, 21, o))
-        a.w(movz_w(8, ID_ROW[name])); a.w(str_w(8, 21, o + 4))
-        a.adr(8, 'opt_' + name); a.w(str_x(8, 21, o + 8))
-        a.w(add_x_i(8, 19, VAL_OFF[name])); a.w(str_x(8, 21, o + 16))
-    # end row (type 34)
-    a.addr(9, OLD_TERM)
-    for q in range(3):
-        a.w(ldr_x(10, 9, 8 * q)); a.w(str_x(10, 21, 72 + 8 * q))
+    a.bl('build_table')
     # read P3Patch.ini
     a.adr(0, 'fname'); a.w(movz_w(1, 2)); a.bl(F_OPEN); a.cbz(0, 'ens_done')
     a.w(mov_x(20, 0))
@@ -179,6 +167,33 @@ def build(site, bias_default_ok=True):
     a.label('ens_close'); a.w(mov_x(0, 20)); a.bl(F_CLOSE)
     a.label('ens_done')
     a.w(ldp_off(19, 20, 31, 0x10)); a.w(ldp_off(21, 22, 31, 0x20)); a.w(ldp_post(29, 30, 31, 0x40)); a.w(RET)
+
+    # ======================= build_table (leaf, idempotent, no libc) =======================
+    a.label('build_table')
+    a.addr(11, BSS)
+    a.w(ldr_w(8, 11, 0x10)); a.cbnz_w(8, 'bt_ret')
+    a.w(movz_w(8, 1)); a.w(str_w(8, 11, 0x10))
+    a.addr(12, OLD_TABLE); a.addr(13, BSS_TABLE)
+    a.w(movz_w(8, 39))                       # header + 12 rows = 312 bytes = 39 qwords
+    a.label('cp'); a.w(ldr_x_post(9, 12, 8)); a.w(str_x_post(9, 13, 8)); a.w(subs_w_i(8, 8, 1)); a.bcond(1, 'cp')
+    for k, name in enumerate(('mip', 'taa', 'ind')):
+        o = 24 * k
+        a.w(movz_w(8, 35)); a.w(str_w(8, 13, o))
+        a.w(movz_w(8, ID_ROW[name])); a.w(str_w(8, 13, o + 4))
+        a.adr(8, 'opt_' + name); a.w(str_x(8, 13, o + 8))
+        a.w(add_x_i(8, 11, VAL_OFF[name])); a.w(str_x(8, 13, o + 16))
+    a.addr(9, OLD_TERM)
+    for q in range(3):
+        a.w(ldr_x(10, 9, 8 * q)); a.w(str_x(10, 13, 72 + 8 * q))
+    a.label('bt_ret'); a.w(RET)
+
+    # ======================= init_array constructor: build the table before anything runs =======================
+    a.label('h_ctor')
+    a.w(stp_pre(29, 30, 31, -0x40)); a.w(MOV_FP)
+    a.w(stp_off(0, 1, 31, 0x10)); a.w(str_x(2, 31, 0x20))
+    a.bl('build_table')
+    a.w(ldp_off(0, 1, 31, 0x10)); a.w(ldr_x(2, 31, 0x20)); a.w(ldp_post(29, 30, 31, 0x40))
+    a.b(CTOR0_ORIG)
 
     # ======================= save_cfg =======================
     a.label('save_cfg')
@@ -315,6 +330,8 @@ def patch_so(data):
     for c in SHADER_CALLS: put(d, c, bl_(c, L['h_shader']))
     put(d, LOOKUP, b_(LOOKUP, L['h_phrase']))
     put(d, site, b_(site, L['h_mip']))
+    assert struct.unpack_from('<Q', d, CTOR0_FILEOFF)[0] == CTOR0_ORIG, 'init_array[0] changed'
+    struct.pack_into('<Q', d, CTOR0_FILEOFF, L['h_ctor'])
     struct.pack_into('<Q', d, NODE_PTR_FILEOFF, BSS_TABLE)
     memsz = struct.unpack_from('<Q', d, PHDR_LOAD3_MEMSZ)[0]
     assert memsz == 0x4da8a58, 'unexpected .bss size'
