@@ -18,9 +18,9 @@ def insns(w):
 
 def patch_taa_floor(blob):
     """TAA_frag: weight = min(1, weight + motion.z)  ->  weight = max(that, K).
-    K = env P3_TAA_MIN (default 0.2). Higher K = sharper, less ghosting, more shimmer.
+    K = env P3_TAA_MIN (default 0.7). Higher K = sharper, less ghosting, more shimmer.
     Costs one FMax per pixel."""
-    K = float(os.environ.get('P3_TAA_MIN', '0.2'))
+    K = float(os.environ.get('P3_TAA_MIN', '0.7'))
     w = words(blob)
     var_w = None; f32 = None
     for i, op, n in insns(w):
