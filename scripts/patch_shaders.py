@@ -20,7 +20,7 @@ def patch_taa_floor(blob):
     """TAA_frag: weight = min(1, weight + motion.z)  ->  weight = max(that, K).
     K = env P3_TAA_MIN (default 0.7). Higher K = sharper, less ghosting, more shimmer and grain.
     Costs one FMax per pixel."""
-    K = float(os.environ.get('P3_TAA_MIN', '0.15'))
+    K = float(os.environ.get('P3_TAA_MIN', '0.1'))
     w = words(blob)
     var_w = None; f32 = None
     for i, op, n in insns(w):
@@ -49,7 +49,7 @@ def patch_taa_floor(blob):
 def patch_taa_floor_opt(blob):
     """TAA_frag_Opt has no debug names. Same edit: the single scalar FMin(1.0, x) that clamps the
     blend weight gets its result renamed and a FMax(that, K) defines the original id."""
-    K = float(os.environ.get('P3_TAA_MIN', '0.15'))
+    K = float(os.environ.get('P3_TAA_MIN', '0.1'))
     w = words(blob)
     f32 = None; one = None
     for i, op, n in insns(w):
@@ -184,8 +184,8 @@ def patch_indirect_history(blob):
     interp = 0.08 (x tap-spread factor; max'd with the post-disocclusion ramp 1/(n+1), so recovery
     after rejection stays fast). That 0.08 OpConstant has exactly one use. Lower it = more frames
     averaged = less indirect-light grain, slower reaction to lighting changes.
-    P3_INDIRECT_INTERP (default 0.04; 0.08 = original)."""
-    v = float(os.environ.get('P3_INDIRECT_INTERP', '0.04'))
+    P3_INDIRECT_INTERP (default 0.02; 0.08 = original)."""
+    v = float(os.environ.get('P3_INDIRECT_INTERP', '0.02'))
     old = struct.unpack('<I', struct.pack('<f', 0.08))[0]
     if abs(v - 0.08) < 1e-6: return blob
     w = words(blob); f32 = f32_id(w)

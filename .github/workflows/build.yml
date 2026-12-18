@@ -7,11 +7,11 @@ on:
         description: Release tag that holds the v3.0.3 (versionCode 20) .apks with bundled HD textures
         default: base-apk
       taa_min_weight:
-        description: "TAA minimum new-frame weight (0.1 = most denoising/softer ... 0.7 sharper but grainier, default 0.15)"
-        default: '0.15'
+        description: "TAA minimum new-frame weight (0.1 = most denoising/softer ... 0.7 sharper but grainier, default 0.1)"
+        default: '0.1'
       indirect_interp:
-        description: "Indirect-light temporal blend weight of the new frame (0.08 = original, 0.04 = default, 0.02 = smoother but slower to react to lighting changes)"
-        default: '0.04'
+        description: "Indirect-light temporal blend weight of the new frame (0.08 = original, 0.04 = softer grain, 0.02 = default, smoother but slower to react to lighting changes)"
+        default: '0.02'
       remove_shadow_noise:
         description: "EXPERIMENTAL: remove shadow/contact-shadow noise entirely (banded shadows, not recommended)"
         type: boolean
@@ -21,8 +21,8 @@ on:
         type: boolean
         default: false
       mip_bias:
-        description: "Texture mip LOD bias (0 = off, -0.25, -0.5, -0.75, -1.0; more negative = sharper but shimmers, default -0.25)"
-        default: '-0.25'
+        description: "Texture mip LOD bias (0 = off, -0.25, -0.5, -0.75, -1.0; more negative = sharper but shimmers/sparkles, default 0)"
+        default: '0'
       merge_single_apk:
         description: Also merge the signed splits into one APK (optional, untested)
         type: boolean
@@ -95,11 +95,11 @@ jobs:
           KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASS: ${{ secrets.KEY_PASSWORD }}
-          P3_TAA_MIN: ${{ inputs.taa_min_weight || '0.15' }}
-          P3_INDIRECT_INTERP: ${{ inputs.indirect_interp || '0.04' }}
+          P3_TAA_MIN: ${{ inputs.taa_min_weight || '0.1' }}
+          P3_INDIRECT_INTERP: ${{ inputs.indirect_interp || '0.02' }}
           P3_SHADOW_NOISE: ${{ inputs.remove_shadow_noise && '0' || '1' }}
           P3_INDIRECT_NOISE: ${{ inputs.remove_indirect_noise && '0' || '1' }}
-          P3_MIP_BIAS: ${{ inputs.mip_bias || '-0.25' }}
+          P3_MIP_BIAS: ${{ inputs.mip_bias || '0' }}
         run: scripts/build.sh input/*.apks
 
       - name: Merge into a single APK (optional)

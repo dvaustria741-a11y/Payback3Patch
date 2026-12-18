@@ -8,7 +8,7 @@ We jump to a 3-instruction cave (zero padding after a `ret` at 0x54c4a4):
     stp  w11, w10, [sp,#0xe8]
     b    0x163484
 No flags touched, no extra work per frame. Sites verified for Payback 3 v3.0.2 (versionCode 19) and v3.0.3 (versionCode 20).
-Env: P3_MIP_BIAS (default -0.25; 0 disables). Only values whose low 16 float bits are 0
+Env: P3_MIP_BIAS (default 0 = off; -0.25 sharper but shimmers). Only values whose low 16 float bits are 0
 are exact (-0.25, -0.5, -0.75, -1.0 ...); others are truncated.
 """
 import os, struct, sys, zipfile
@@ -61,7 +61,7 @@ def patch_apk(apk, bias):
 
 
 if __name__ == '__main__':
-    bias = float(os.environ.get('P3_MIP_BIAS', '-0.25'))
+    bias = float(os.environ.get('P3_MIP_BIAS', '0'))
     if bias == 0.0:
         print('mip bias disabled'); sys.exit(0)
     patch_apk(sys.argv[1], bias)
