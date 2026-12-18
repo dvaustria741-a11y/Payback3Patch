@@ -51,6 +51,9 @@ python3 "$ROOT/scripts/patch_shaders.py" "$WORK/stage/base.apk"
 # Native patch (sharper textures): global negative mip LOD bias in the arm64 split. P3_MIP_BIAS=0 disables.
 python3 "$ROOT/scripts/patch_native.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
+# FPS patch: adds a 120 option to Target FPS (only offered on ~120 Hz displays). P3_FPS120=0 disables.
+python3 "$ROOT/scripts/patch_fps.py" "$WORK/stage/split_config.arm64_v8a.apk"
+
 # 16 KB page alignment needs build-tools 35+; fall back to 4 KB page alignment.
 if "$ZIPALIGN" 2>&1 | grep -q -- '-P'; then ZA_FLAGS=(-P 16 -f); else ZA_FLAGS=(-p -f); fi
 echo "zipalign flags: ${ZA_FLAGS[*]}"

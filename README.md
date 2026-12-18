@@ -39,3 +39,6 @@ Split APKs Installer (SAI), or on a PC: unzip it and run `adb install-multiple *
 Every push to `main` builds and signs the patched split set in GitHub Actions (no manual run needed).
 Manual run: Actions > Build patched Payback 3 > Run workflow (optional `taa_min_weight`, default 0.7).
 Mip bias (sharper textures): `mip_bias` input, default -0.5 (0 = off, -1.0 = sharpest). Patches `libpayback3.so` in the arm64 split, no per-frame cost. Untested on device.
+
+## 120 FPS
+`scripts/patch_fps.py` adds **120** to the in-game Graphics > Target FPS list (list becomes 120 / 60 / 40 / 30). It is only offered when the display runs at about 120 Hz (the game's own refresh-rate check), so other phones keep the old list. 120 is the first entry, so it is the default on a fresh install; pick another value in the menu if a setting was saved earlier. Patches the arm64 `libpayback3.so` (init list, label blocks, phrase lookup for the "120" text), no Phrases file change. Workflow input `fps120` (default on); `P3_FPS120=0` disables. Verified by emulating the patched code; not yet tested on a device.
