@@ -1,0 +1,11 @@
+--- a/smali/com/pairip/licensecheck/LicenseClient.smali
++++ b/smali/com/pairip/licensecheck/LicenseClient.smali
+@@ -553,6 +553,8 @@
+         }
+     .end annotation
+ 
++    return-void
++
+     .line 217
+     const-string v0, "LicenseClient"
+ 
