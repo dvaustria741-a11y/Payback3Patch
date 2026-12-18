@@ -7,14 +7,28 @@ We jump to a 3-instruction cave (zero padding after a `ret` at 0x54c4a4):
     movz w10, #hi16(bias), lsl #16     ; w10 is dead here (rewritten by `cset w10` at 0x163484)
     stp  w11, w10, [sp,#0xe8]
     b    0x163484
-No flags touched, no extra work per frame. Offsets verified for Payback 3 v3.0.2 (versionCode 19).
+No flags touched, no extra work per frame. Sites verified for Payback 3 v3.0.2 (versionCode 19) and v3.0.3 (versionCode 20).
 Env: P3_MIP_BIAS (default -0.5; 0 disables). Only values whose low 16 float bits are 0
 are exact (-0.25, -0.5, -0.75, -1.0 ...); others are truncated.
 """
 import os, struct, sys, zipfile
 
 LIB = 'lib/arm64-v8a/libpayback3.so'
-SITE, CAVE = 0x163480, 0x54c4a4
+SITES = [(0x163480, 0x54c4a4), (0x1642f4, 0x552024)]
+SITE_WORD = 0x29000000 | (0x3A << 15) | (31 << 10) | (31 << 5) | 11
+RET = 0xD65F03C0
+
+
+def find_site(d):
+    for site, cave in SITES:
+        if struct.unpack_from('<I', d, site)[0] != SITE_WORD:
+            continue
+        if struct.unpack_from('<7I', d, cave) != (0,) * 7:
+            continue
+        if struct.unpack_from('<I', d, cave - 4)[0] != RET:
+            continue
+        return site, cave
+    raise AssertionError('no known patch site matches this libpayback3.so (wrong game version?)')
 
 
 def b_insn(src, dst):
@@ -25,12 +39,7 @@ def b_insn(src, dst):
 
 def patch_so(data, bias):
     d = bytearray(data)
-    w = struct.unpack_from('<I', d, SITE)[0]
-    # stp w11, wzr, [sp,#0xe8] -> 0x291D 7FEB ; compute exactly
-    expect = 0x29000000 | (0x3A << 15) | (31 << 10) | (31 << 5) | 11
-    assert w == expect, 'unexpected instruction at site: %08x (wrong lib version?)' % w
-    assert struct.unpack_from('<7I', d, CAVE) == (0,) * 7, 'cave not empty'
-    assert struct.unpack_from('<I', d, CAVE - 4)[0] == 0xD65F03C0, 'cave not after ret'
+    SITE, CAVE = find_site(d)
     bits = struct.unpack('<I', struct.pack('<f', bias))[0] >> 16
     movz = 0x52A00000 | (bits << 5) | 10                      # movz w10, #bits, lsl #16
     stp = 0x29000000 | (0x3A << 15) | (10 << 10) | (31 << 5) | 11   # stp w11, w10, [sp,#0xe8]

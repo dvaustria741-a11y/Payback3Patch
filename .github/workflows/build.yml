@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Release tag that holds the original .apks
+        description: Release tag that holds the v3.0.3 (versionCode 20) .apks with bundled HD textures
         default: base-apk
       taa_min_weight:
         description: "TAA minimum new-frame weight (0.1 soft ... 0.7 sharper, default 0.7)"

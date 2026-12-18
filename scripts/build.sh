@@ -4,9 +4,9 @@
 # Required env: APKTOOL_JAR, ZIPALIGN, APKSIGNER, AAPT2, KEYSTORE, KS_PASS, KEY_ALIAS, KEY_PASS
 set -euo pipefail
 
-# Provenance: read from the uploaded Payback_3_3_0_2.apks (base.apk manifest), not assumed.
+# Provenance: read from the uploaded Payback_3_3_0_3 .apks (base.apk manifest), not assumed.
 EXPECTED_PACKAGE="net.apex_designs.pb3"
-EXPECTED_VERSION_CODE="19"
+EXPECTED_VERSION_CODE="20"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$ROOT/work"
