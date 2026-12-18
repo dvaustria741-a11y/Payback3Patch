@@ -4,7 +4,7 @@
 New rows (type-35 cyclers like the existing ones):  MIP BIAS, TAA FLOOR, INDIRECT BLEND.
   * The table is built by a constructor hooked into init_array[0] (before any game code), and again lazily.
   * The Graphics page node (RELR pointer at 0x5c3090) is re-pointed to a copy of its row table built at
-    startup in an extended .bss area (old 13 rows + 3 new rows + the end row), so the original table is untouched. It lives in the zero tail of the last .bss page, no program-header change.
+    startup in an extended .bss area (old 13 rows + 3 new rows + the end row), so the original table is untouched. It lives right after .bss (p_memsz extended by one zero page, so reads past the end row are safe).
   * Row values are u32 indices in .bss; they are saved to / loaded from P3Patch.ini (the game's own file API,
     same folder as Payback.ini). Saved whenever the game saves Payback.ini (entry hook of fn 0x37c908).
   * MIP BIAS: the sampler-creation site (mipLodBias store) reads the index and loads the float from a table.
@@ -29,11 +29,13 @@ CAVE_MAX = 0x3000
 PHDR_NOTE = 0x40 + 8 * 0x38
 SEG_ALIGN = 0x4000
 BSS_OLD_END = 0x537AE58          # p_vaddr 0x5d2400 + p_memsz 0x4da8a58
-# Our data lives in the zero-filled tail of the last .bss page (0x537ae58..0x537b000 = 0x1a8 bytes), so the ELF
-# program headers stay untouched: [flags][mip][taa][ind] (16 bytes) then the 17-row table (408 bytes) = 0x1a8 exactly.
+# Our data lives right after the old .bss end: [flags][mip][taa][ind] (16 bytes) then the 17-row table (408 bytes).
+# The menu code may read more rows than the table holds (it copies page rows in fixed-size chunks), so .bss is
+# extended by one page of zeros after the table (only p_memsz of the .bss PT_LOAD changes).
 BSS = BSS_OLD_END
 BSS_TABLE = BSS + 0x10
-assert BSS % 8 == 0 and (BSS & 0xFFF) + 0x10 + 17 * 24 <= 0x1000
+MEMSZ_ADD = 0x1000
+assert BSS % 8 == 0 and (BSS & 0xFFF) + 0x10 + 17 * 24 + 0x300 <= 0x1000 + 0x1000
 PHDR_LOAD3_MEMSZ = 0x40 + 3 * 0x38 + 0x28
 DATA_DELTA = 0x5b7650 - 0x5bb650                          # vaddr -> file offset inside .data.rel.ro
 NODE_PTR_FILEOFF = 0x5c3090 + DATA_DELTA   # RELR slot: file holds the unrelocated value
@@ -356,6 +358,7 @@ def patch_so(data):
         struct.pack_into('<Q', d, NODE_PTR_FILEOFF, BSS_TABLE)
     memsz = struct.unpack_from('<Q', d, PHDR_LOAD3_MEMSZ)[0]
     assert memsz == 0x4da8a58, 'unexpected .bss size'
+    struct.pack_into('<Q', d, PHDR_LOAD3_MEMSZ, memsz + MEMSZ_ADD)
     return bytes(d)
 
 
