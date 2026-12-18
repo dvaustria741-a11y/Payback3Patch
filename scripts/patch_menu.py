@@ -4,7 +4,7 @@
 New rows (type-35 cyclers like the existing ones):  MIP BIAS, TAA FLOOR, INDIRECT BLEND.
   * The table is built by a constructor hooked into init_array[0] (before any game code), and again lazily.
   * The Graphics page node (RELR pointer at 0x5c3090) is re-pointed to a copy of its row table built at
-    startup in an extended .bss area (old 13 rows + 3 new rows + the end row), so the original table is untouched.
+    startup in an extended .bss area (old 13 rows + 3 new rows + the end row), so the original table is untouched. It lives in the zero tail of the last .bss page, no program-header change.
   * Row values are u32 indices in .bss; they are saved to / loaded from P3Patch.ini (the game's own file API,
     same folder as Payback.ini). Saved whenever the game saves Payback.ini (entry hook of fn 0x37c908).
   * MIP BIAS: the sampler-creation site (mipLodBias store) reads the index and loads the float from a table.
@@ -25,10 +25,11 @@ LIB = 'lib/arm64-v8a/libpayback3.so'
 CAVE = 0x81700                   # zero run 0x816fb..0x8313c in .rodata
 CAVE_END = 0x83100
 BSS_OLD_END = 0x537AE58          # p_vaddr 0x5d2400 + p_memsz 0x4da8a58
-BSS = (BSS_OLD_END + 15) & ~15   # our data block
-BSS_TABLE = BSS + 0x100
-BSS_IO = BSS + 0x400
-MEMSZ_ADD = 0x1000
+# Our data lives in the zero-filled tail of the last .bss page (0x537ae58..0x537b000 = 0x1a8 bytes), so the ELF
+# program headers stay untouched: [flags][mip][taa][ind] (16 bytes) then the 17-row table (408 bytes) = 0x1a8 exactly.
+BSS = BSS_OLD_END
+BSS_TABLE = BSS + 0x10
+assert BSS % 8 == 0 and (BSS & 0xFFF) + 0x10 + 17 * 24 <= 0x1000
 PHDR_LOAD3_MEMSZ = 0x40 + 3 * 0x38 + 0x28
 DATA_DELTA = 0x5b7650 - 0x5bb650                          # vaddr -> file offset inside .data.rel.ro
 NODE_PTR_FILEOFF = 0x5c3090 + DATA_DELTA   # RELR slot: file holds the unrelocated value
@@ -94,6 +95,8 @@ def ldp_post(rt, rt2, rn, off): return 0xA8C00000 | (((off // 8) & 0x7F) << 15) 
 def stp_off(rt, rt2, rn, off): return 0xA9000000 | (((off // 8) & 0x7F) << 15) | (rt2 << 10) | (rn << 5) | rt
 def ldp_off(rt, rt2, rn, off): return 0xA9400000 | (((off // 8) & 0x7F) << 15) | (rt2 << 10) | (rn << 5) | rt
 def lsr_x(rd, rn, sh): return 0xD3400000 | (sh << 16) | (63 << 10) | (rn << 5) | rd
+def tbnz_w(rt, bit, t):
+    return lambda pc, L: 0x37000000 | (bit << 19) | ((((Asm._t(L, t) - pc) // 4) & 0x3FFF) << 5) | rt
 RET = 0xD65F03C0
 MOV_FP = 0x910003FD                                 # add x29, sp, #0
 NOP = 0xD503201F
@@ -144,35 +147,35 @@ def build(site, bias_default_ok=True):
     a = Asm(CAVE)
     # ======================= ensure_loaded =======================
     a.label('ensure')
-    a.w(stp_pre(29, 30, 31, -0x40)); a.w(MOV_FP)
+    a.w(stp_pre(29, 30, 31, -0x50)); a.w(MOV_FP)
     a.w(stp_off(19, 20, 31, 0x10)); a.w(stp_off(21, 22, 31, 0x20))
     a.addr(19, BSS)
-    a.w(ldr_w(8, 19, 0)); a.cbnz_w(8, 'ens_done')
-    a.w(movz_w(8, 1)); a.w(str_w(8, 19, 0))
+    a.w(ldr_w(8, 19, 0)); a.ref(tbnz_w(8, 0, 'ens_done'))            # bit0 = loaded
+    a.w(add_w_i(8, 8, 1)); a.w(str_w(8, 19, 0))
     a.w(movz_w(8, DEF_MIP)); a.w(str_w(8, 19, VAL_OFF['mip']))
     a.w(movz_w(8, DEF_TAA)); a.w(str_w(8, 19, VAL_OFF['taa']))
     a.w(movz_w(8, DEF_IND)); a.w(str_w(8, 19, VAL_OFF['ind']))
     a.bl('build_table')
-    # read P3Patch.ini
+    # read P3Patch.ini into a 16-byte stack buffer at sp+0x30
     a.adr(0, 'fname'); a.w(movz_w(1, 2)); a.bl(F_OPEN); a.cbz(0, 'ens_done')
     a.w(mov_x(20, 0))
-    a.w(add_x_i(1, 19, 0x400)); a.w(movz_w(2, 16)); a.bl(F_READ)
+    a.w(add_x_i(1, 31, 0x30)); a.w(movz_w(2, 16)); a.bl(F_READ)
     a.w(cmp_w_i(0, 1)); a.bcond(1, 'ens_close')
-    a.w(ldr_w(8, 19, 0x400)); a.w(movz_w(9, MAGIC & 0xFFFF)); a.w(movk_w(9, MAGIC >> 16, 16))
+    a.w(ldr_w(8, 31, 0x30)); a.w(movz_w(9, MAGIC & 0xFFFF)); a.w(movk_w(9, MAGIC >> 16, 16))
     a.w(cmp_w(8, 9)); a.bcond(1, 'ens_close')
     for name, n in (('mip', len(MIP)), ('taa', len(TAA)), ('ind', len(IND))):
         off = VAL_OFF[name]
-        a.w(ldr_w(8, 19, 0x400 + off)); a.w(cmp_w_i(8, n)); a.bcond(2, 'skip_' + name)   # b.hs
+        a.w(ldr_w(8, 31, 0x30 + off)); a.w(cmp_w_i(8, n)); a.bcond(2, 'skip_' + name)   # b.hs
         a.w(str_w(8, 19, off)); a.label('skip_' + name)
     a.label('ens_close'); a.w(mov_x(0, 20)); a.bl(F_CLOSE)
     a.label('ens_done')
-    a.w(ldp_off(19, 20, 31, 0x10)); a.w(ldp_off(21, 22, 31, 0x20)); a.w(ldp_post(29, 30, 31, 0x40)); a.w(RET)
+    a.w(ldp_off(19, 20, 31, 0x10)); a.w(ldp_off(21, 22, 31, 0x20)); a.w(ldp_post(29, 30, 31, 0x50)); a.w(RET)
 
     # ======================= build_table (leaf, idempotent, no libc) =======================
     a.label('build_table')
     a.addr(11, BSS)
-    a.w(ldr_w(8, 11, 0x10)); a.cbnz_w(8, 'bt_ret')
-    a.w(movz_w(8, 1)); a.w(str_w(8, 11, 0x10))
+    a.w(ldr_w(8, 11, 0)); a.ref(tbnz_w(8, 1, 'bt_ret'))             # bit1 = table built
+    a.w(add_w_i(8, 8, 2)); a.w(str_w(8, 11, 0))
     a.addr(12, OLD_TABLE); a.addr(13, BSS_TABLE)
     a.w(movz_w(8, 39))                       # header + 12 rows = 312 bytes = 39 qwords
     a.label('cp'); a.w(ldr_x_post(9, 12, 8)); a.w(str_x_post(9, 13, 8)); a.w(subs_w_i(8, 8, 1)); a.bcond(1, 'cp')
@@ -197,16 +200,16 @@ def build(site, bias_default_ok=True):
 
     # ======================= save_cfg =======================
     a.label('save_cfg')
-    a.w(stp_pre(29, 30, 31, -0x30)); a.w(MOV_FP); a.w(stp_off(19, 20, 31, 0x10))
+    a.w(stp_pre(29, 30, 31, -0x40)); a.w(MOV_FP); a.w(stp_off(19, 20, 31, 0x10))
     a.bl('ensure')
     a.addr(19, BSS)
-    a.w(movz_w(8, MAGIC & 0xFFFF)); a.w(movk_w(8, MAGIC >> 16, 16)); a.w(str_w(8, 19, 0x400))
+    a.w(movz_w(8, MAGIC & 0xFFFF)); a.w(movk_w(8, MAGIC >> 16, 16)); a.w(str_w(8, 31, 0x20))
     for name in ('mip', 'taa', 'ind'):
-        a.w(ldr_w(8, 19, VAL_OFF[name])); a.w(str_w(8, 19, 0x400 + VAL_OFF[name]))
+        a.w(ldr_w(8, 19, VAL_OFF[name])); a.w(str_w(8, 31, 0x20 + VAL_OFF[name]))
     a.adr(0, 'fname'); a.w(movz_w(1, 3)); a.bl(F_OPEN); a.cbz(0, 'sv_done')
-    a.w(mov_x(20, 0)); a.w(add_x_i(1, 19, 0x400)); a.w(movz_w(2, 16)); a.bl(F_WRITE)
+    a.w(mov_x(20, 0)); a.w(add_x_i(1, 31, 0x20)); a.w(movz_w(2, 16)); a.bl(F_WRITE)
     a.w(mov_x(0, 20)); a.bl(F_CLOSE)
-    a.label('sv_done'); a.w(ldp_off(19, 20, 31, 0x10)); a.w(ldp_post(29, 30, 31, 0x30)); a.w(RET)
+    a.label('sv_done'); a.w(ldp_off(19, 20, 31, 0x10)); a.w(ldp_post(29, 30, 31, 0x40)); a.w(RET)
 
     # ======================= hook: SAVE_FN entry =======================
     a.label('h_save')
@@ -343,7 +346,6 @@ def patch_so(data):
         struct.pack_into('<Q', d, NODE_PTR_FILEOFF, BSS_TABLE)
     memsz = struct.unpack_from('<Q', d, PHDR_LOAD3_MEMSZ)[0]
     assert memsz == 0x4da8a58, 'unexpected .bss size'
-    struct.pack_into('<Q', d, PHDR_LOAD3_MEMSZ, memsz + MEMSZ_ADD)
     return bytes(d)
 
 
