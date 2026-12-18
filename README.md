@@ -38,3 +38,4 @@ Split APKs Installer (SAI), or on a PC: unzip it and run `adb install-multiple *
 ## Auto-build
 Every push to `main` builds and signs the patched split set in GitHub Actions (no manual run needed).
 Manual run: Actions > Build patched Payback 3 > Run workflow (optional `taa_min_weight`, default 0.2).
+Mip bias (sharper textures): `mip_bias` input, default -0.5 (0 = off, -1.0 = sharpest). Patches `libpayback3.so` in the arm64 split, no per-frame cost. Untested on device.
