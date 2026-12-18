@@ -14,7 +14,7 @@ New rows (type-35 cyclers like the existing ones):  MIP BIAS, TAA FLOOR, INDIREC
     chosen value. Applies after a restart (shader modules are made at launch).
   * Row/value labels use phrase ids 0x2000.. served by a hook on the phrase lookup (0x2fc988); supersedes
     the small "120" hook from patch_fps.py (the "120" string is in the new table too).
-All code/data goes in a zero run in .rodata (inside the R+X segment). Sites verified for v3.0.3 (versionCode 20) only.
+All code goes in a new R+X PT_LOAD (the unused PT_NOTE header re-used, bytes appended to the file). Sites verified for v3.0.3 (versionCode 20) only.
 Env: P3_RUNTIME (default 1, 0 = off), P3_MENU_PARTS (hex mask for bisecting a crash, default 1f).
 """
 import os, struct, sys, zipfile
@@ -22,8 +22,12 @@ import os, struct, sys, zipfile
 LIB = 'lib/arm64-v8a/libpayback3.so'
 
 # ---- fixed addresses (v3.0.3 arm64) ------------------------------------------------------------
-CAVE = 0x81700                   # zero run 0x816fb..0x8313c in .rodata
-CAVE_END = 0x83100
+# The zero runs inside .rodata turned out to be real (sparse) data, so the code gets its own segment: the unused
+# PT_NOTE program header (phdr #8) is turned into an R+X PT_LOAD at CAVE, backed by bytes appended to the file.
+CAVE = 0x537C000                 # 16 KB aligned, just above the last .bss page
+CAVE_MAX = 0x3000
+PHDR_NOTE = 0x40 + 8 * 0x38
+SEG_ALIGN = 0x4000
 BSS_OLD_END = 0x537AE58          # p_vaddr 0x5d2400 + p_memsz 0x4da8a58
 # Our data lives in the zero-filled tail of the last .bss page (0x537ae58..0x537b000 = 0x1a8 bytes), so the ELF
 # program headers stay untouched: [flags][mip][taa][ind] (16 bytes) then the 17-row table (408 bytes) = 0x1a8 exactly.
@@ -297,7 +301,7 @@ def build(site, bias_default_ok=True):
         blob += s + b'\0' * (16 - len(s))
     for i in range(0, len(blob), 4): a.w(struct.unpack_from('<I', blob, i)[0])
     words = a.finish()
-    assert a.pc <= CAVE_END, 'cave overflow %x' % a.pc
+    assert a.pc - CAVE <= CAVE_MAX, 'cave overflow %x' % a.pc
     return words, a.labels
 
 
@@ -328,9 +332,15 @@ def patch_so(data):
         assert w(d, c) == bl_(c, PLT_CREATE_SHADER), 'shader call changed at %x' % c
     assert struct.unpack_from('<Q', d, NODE_PTR_FILEOFF)[0] == OLD_TABLE, 'page node pointer changed'
     assert w(d, OLD_TERM + DATA_DELTA) == 34 and w(d, OLD_TABLE + 24 + DATA_DELTA) == 35
-    assert all(x == 0 for x in struct.unpack_from('<%dB' % (CAVE_END - CAVE), d, CAVE)), 'cave not empty'
+    nt = struct.unpack_from('<IIQQQQQQ', d, PHDR_NOTE)
+    assert nt[0] == 4 and nt[2] == 0x238 and nt[5] == 0xbc, 'phdr #8 is not the PT_NOTE we expect'
     words, L = build(site)
-    for i, v in enumerate(words): put(d, CAVE + 4 * i, v)
+    code = struct.pack('<%dI' % len(words), *words)
+    assert len(code) <= CAVE_MAX
+    off = (len(d) + SEG_ALIGN - 1) & ~(SEG_ALIGN - 1)
+    assert off % SEG_ALIGN == CAVE % SEG_ALIGN == 0
+    d += b'\0' * (off - len(d)) + code
+    struct.pack_into('<IIQQQQQQ', d, PHDR_NOTE, 1, 5, off, CAVE, CAVE, len(code), len(code), SEG_ALIGN)   # PT_LOAD, R+X
     if PARTS & 0x10:
         put(d, SAVE_FN, b_(SAVE_FN, L['h_save']))
         put(d, SAMPLER_CALL, bl_(SAMPLER_CALL, L['h_samp']))
