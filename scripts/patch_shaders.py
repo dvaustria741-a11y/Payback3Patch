@@ -71,9 +71,33 @@ def patch_taa_floor_opt(blob):
     w[3] = bound + 2
     return struct.pack('<%dI' % len(w), *w)
 
+def patch_motion_noise(blob):
+    """Tonemap shaders jitter the sample UV by (noise - 0.5) * motion every frame (stochastic motion
+    blur). That per-frame noise is the grain seen while moving. Make it (noise - noise) = 0: no jitter,
+    no grain, same module size. P3_MOTION_NOISE=1 keeps the original behaviour."""
+    if os.environ.get('P3_MOTION_NOISE', '0') == '1':
+        return blob
+    w = words(blob)
+    kbits = struct.unpack('<I', struct.pack('<f', 0.754877687))[0]
+    cid = None
+    for i, op, n in insns(w):
+        if op == 43 and n == 4 and w[i+3] == kbits: cid = w[i+2]
+    assert cid, 'noise constant not found'
+    ins = list(insns(w))
+    fm = next(k for k, (i, op, n) in enumerate(ins) if op == 133 and cid in w[i+3:i+5])
+    fr = next(k for k in range(fm, len(ins)) if ins[k][1] == 12 and ins[k][2] == 6 and w[ins[k][0]+4] == 10)
+    sub = next(k for k in range(fr, min(fr + 12, len(ins))) if ins[k][1] == 131)
+    i = ins[sub][0]
+    w[i+4] = w[i+3]
+    return struct.pack('<%dI' % len(w), *w)
+
 PATCHES = {
     'TAA_frag.spv': patch_taa_floor,
     'TAA_frag_Opt.spv': patch_taa_floor_opt,
+    'TonemapLens_frag.spv': patch_motion_noise,
+    'TonemapLens_frag_EDR.spv': patch_motion_noise,
+    'TonemapLens_frag_Opt.spv': patch_motion_noise,
+    'Tonemap_frag_Opt.spv': patch_motion_noise,
 }
 
 def main(path):
