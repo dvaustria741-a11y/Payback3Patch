@@ -347,11 +347,55 @@ def w(d, a): return struct.unpack_from('<I', d, a)[0]
 def put(d, a, v): struct.pack_into('<I', d, a, v & 0xFFFFFFFF)
 
 
+# Per-version sites: 3.0.3 (versionCode 20) is what the constants above hold; 3.0.4 (versionCode 22) below.
+CFG304 = dict(
+    CAVE=0x5380000, BSS_OLD_END=0x537bed8, MEMSZ_OLD=0x4da86d8,
+    OLD_TABLE=0x5c4160, OLD_TERM=0x5c4298, OLD_TABLE2=0x5c4b50, OLD_TERM2=0x5c4c88,
+    NODE_PTR_VADDR=0x5c43f0, NODE_PTR2_VADDR=0x5c4de0, BACKLINK=0x5c43b8,
+    LOOKUP=0x2fdbc4, SAVE_FN=0x37d8e0, SAMPLER_CALL=0x2e8988, SAMPLER_FN=0x118e6c,
+    SHADER_CALLS=(0x165f24, 0x1669d4), PLT_CREATE_SHADER=0x5b40a0,
+    F_OPEN=0x1150e8, F_READ=0x115410, F_WRITE=0x117c3c, F_CLOSE=0x115438,
+    MIP_SITES=[0x164734], CTOR0_SLOT=0x5ca630,
+    FPS_LOAD_CALL=0x37dd2c, FPS_FN=0x180918, FPS_IDX=0x42720e0, FPS_GET=0x1808bc,
+)
+CFG303 = dict(
+    CAVE=CAVE, BSS_OLD_END=BSS_OLD_END, MEMSZ_OLD=0x4da8a58,
+    OLD_TABLE=OLD_TABLE, OLD_TERM=OLD_TERM, OLD_TABLE2=OLD_TABLE2, OLD_TERM2=OLD_TERM2,
+    NODE_PTR_VADDR=0x5c3090, NODE_PTR2_VADDR=0x5c3a80, BACKLINK=0x5c3058,
+    LOOKUP=LOOKUP, SAVE_FN=SAVE_FN, SAMPLER_CALL=SAMPLER_CALL, SAMPLER_FN=SAMPLER_FN,
+    SHADER_CALLS=SHADER_CALLS, PLT_CREATE_SHADER=PLT_CREATE_SHADER,
+    F_OPEN=F_OPEN, F_READ=F_READ, F_WRITE=F_WRITE, F_CLOSE=F_CLOSE,
+    MIP_SITES=MIP_SITES, CTOR0_SLOT=0x5c92d0,
+    FPS_LOAD_CALL=FPS_LOAD_CALL, FPS_FN=FPS_FN, FPS_IDX=FPS_IDX, FPS_GET=FPS_GET,
+)
+
+
+def use_version(d):
+    for cfg in (CFG303, CFG304):
+        if struct.unpack_from('<Q', d, cfg['NODE_PTR_VADDR'] + DATA_DELTA)[0] == cfg['OLD_TABLE'] and \
+           struct.unpack_from('<Q', d, cfg['NODE_PTR2_VADDR'] + DATA_DELTA)[0] == cfg['OLD_TABLE2'] and \
+           w(d, cfg['SAVE_FN']) == 0xA9BC7BFD:
+            g = globals()
+            g.update(cfg)
+            g['BSS'] = cfg['BSS_OLD_END']
+            g['BSS_TABLE'] = g['BSS'] + 0x10
+            g['BSS_TABLE2'] = g['BSS_TABLE'] + 18 * 24
+            g['NODE_PTR_FILEOFF'] = cfg['NODE_PTR_VADDR'] + DATA_DELTA
+            g['NODE_PTR2_FILEOFF'] = cfg['NODE_PTR2_VADDR'] + DATA_DELTA
+            g['CTOR0_FILEOFF'] = cfg['CTOR0_SLOT'] + DATA_DELTA
+            g['CTOR0_ORIG'] = struct.unpack_from('<Q', d, g['CTOR0_FILEOFF'])[0]
+            assert g['BSS'] % 8 == 0 and (g['BSS'] & 0xFFF) + 0x10 + 2 * 18 * 24 + 0x300 <= 0x2000
+            assert g['CAVE'] > g['BSS'] + 0x1000 and g['CAVE'] % SEG_ALIGN == 0
+            return
+    raise AssertionError('unsupported libpayback3.so (not v3.0.3 / v3.0.4)')
+
+
 PARTS = int(os.environ.get('P3_MENU_PARTS', '1f'), 16)   # 1 rows+table, 2 phrase hook, 4 shader hook, 8 mip hook, 10 save/load + sampler-ensure
 
 
 def patch_so(data):
     d = bytearray(data)
+    use_version(d)
     site = next((s for s in MIP_SITES if w(d, s) == MIP_SITE_WORD), None)
     assert site is not None, 'mipLodBias site not found (wrong game version?)'
     assert w(d, SAVE_FN) == 0xA9BC7BFD, 'save fn prologue changed'          # stp x29,x30,[sp,#-0x40]!
@@ -363,7 +407,7 @@ def patch_so(data):
     assert w(d, OLD_TERM2 + DATA_DELTA) == 34 and w(d, OLD_TABLE2 + 24 + DATA_DELTA) == 35 and w(d, OLD_TERM2 + 24 + DATA_DELTA) == 1, 'in-game table changed'
     assert w(d, FPS_LOAD_CALL) == bl_(FPS_LOAD_CALL, FPS_FN), 'fps load call changed'
     assert w(d, OLD_TERM + DATA_DELTA) == 34 and w(d, OLD_TABLE + 24 + DATA_DELTA) == 35
-    assert w(d, OLD_TERM + 24 + DATA_DELTA) == 1 and struct.unpack_from('<Q', d, OLD_TERM + 32 + DATA_DELTA)[0] == 0x5c3058, 'back-link row changed'
+    assert w(d, OLD_TERM + 24 + DATA_DELTA) == 1 and struct.unpack_from('<Q', d, OLD_TERM + 32 + DATA_DELTA)[0] == BACKLINK, 'back-link row changed'
     nt = struct.unpack_from('<IIQQQQQQ', d, PHDR_NOTE)
     assert nt[0] == 4 and nt[2] == 0x238 and nt[5] == 0xbc, 'phdr #8 is not the PT_NOTE we expect'
     words, L = build(site)
@@ -389,7 +433,7 @@ def patch_so(data):
         struct.pack_into('<Q', d, NODE_PTR_FILEOFF, BSS_TABLE)
         struct.pack_into('<Q', d, NODE_PTR2_FILEOFF, BSS_TABLE2)
     memsz = struct.unpack_from('<Q', d, PHDR_LOAD3_MEMSZ)[0]
-    assert memsz == 0x4da8a58, 'unexpected .bss size'
+    assert memsz == MEMSZ_OLD, 'unexpected .bss size'
     struct.pack_into('<Q', d, PHDR_LOAD3_MEMSZ, memsz + MEMSZ_ADD)
     return bytes(d)
 

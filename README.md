@@ -49,3 +49,6 @@ The shader values are sentinel constants in the TAA / indirect-history shaders t
 
 ## Fixes: in-game rows and saved 120 FPS
 `patch_menu.py` now also re-points the in-game (pause menu) Graphics page, so MIP BIAS / TAA FLOOR / INDIRECT BLEND show there too. The game saves Target FPS in a 6-bit field, so 120 was lost on restart; the chosen FPS is now also saved in `P3Patch.ini` (file grew from 16 to 20 bytes, an old file is ignored once) and restored when the game loads its settings. Verified by emulation only; not tested on a device.
+
+## v3.0.4 (versionCode 22)
+`patch_fps.py` and `patch_menu.py` now carry site tables for both v3.0.3 and v3.0.4 (picked automatically from the library; any other build aborts). On v3.0.4 the 120 FPS option, the saved-FPS fix and the MIP BIAS / TAA FLOOR / INDIRECT BLEND rows (start menu and in-game) are active again. Sites were found by masked-signature search and verified by the scripts' own assertions; not tested on a device.

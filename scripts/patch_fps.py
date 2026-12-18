@@ -10,21 +10,22 @@ and asserts on any other value. We:
   2. make every label block accept 120 and map it to a private phrase id (0x2000).
   3. hook the phrase lookup (0x2fc988) so id 0x2000 returns the literal "120" (no Phrases_*.dat rewrite).
 Code caves: 5 zero words after a `ret` at 0x550cac (hook) and 3 zero words at 0x5ae044 (`adr x0` + `ret` + the "120" string).
-Sites verified for Payback 3 v3.0.3 (versionCode 20) only. Env: P3_FPS120 (default 1, 0 = off).
+Sites verified for Payback 3 v3.0.3 (versionCode 20) and v3.0.4 (versionCode 22). Env: P3_FPS120 (default 1, 0 = off).
 """
 import os, struct, sys, zipfile
 
 LIB = 'lib/arm64-v8a/libpayback3.so'
 
-INIT_LO, INIT_HI = 0x179850, 0x1798a8
-CHECK_FN = 0x10c52c
-LOOKUP = 0x2fc988
-CAVE_HOOK = 0x550cac
-CAVE_STR = 0x5ae044
+# Per-version sites. 3.0.3 = versionCode 20, 3.0.4 = versionCode 22 (same code, shifted; found by masked-signature search).
+CFGS = [
+    dict(INIT_LO=0x179850, CHECK_FN=0x10c52c, LOOKUP=0x2fc988, CAVE_HOOK=0x550cac, CAVE_STR=0x5ae044,
+         BLOCK_FIRST=0x3270f0, ARR_OFF=0x400, G_PAGE=0x2593000, G_LOW=0x788),
+    dict(INIT_LO=0x179de8, CHECK_FN=0x10c82c, LOOKUP=0x2fdbc4, CAVE_HOOK=0x553364, CAVE_STR=0x5af384,
+         BLOCK_FIRST=0x32832c, ARR_OFF=0x408, G_PAGE=0x2594000, G_LOW=0x988),
+]
 LABEL_ID = 0x2000
 NOP = 0xD503201F
 
-BLOCK_FIRST = 0x3270f0
 BLOCK_STRIDE = 0x64
 BLOCK_COUNT = 7
 BLOCK_WORDS = 13
@@ -85,7 +86,7 @@ def build_init(d):
     emit(0x2A0003F3)                               # mov w19,w0          (running count, starts as 0/1)
     emit(mov_w(0, 40))                             # mov w0,#40
     emit(bl_(a + 4 * len(code), CHECK_FN))         # bl check            -> w0 = 40 supported
-    emit(0x91000000 | (0x400 << 10) | (22 << 5) | 10)   # add x10,x22,#0x400   (array base)
+    emit(0x91000000 | (ARR_OFF << 10) | (22 << 5) | 10)   # add x10,x22,#ARR_OFF   (array base)
     emit(mov_w(13, 120))
     emit(0xB9000000 | (10 << 5) | 13)              # str w13,[x10]        arr[0]=120 (overwritten if unsupported)
     emit(mov_w(13, 60))
@@ -98,8 +99,8 @@ def build_init(d):
     emit(STR_REG(13, 10, 19))
     emit(0x11000400 | (19 << 5) | 19)              # add w19,w19,#1
     emit(0xB9000000 | (22 << 5) | 19)              # str w19,[x22]        count
-    emit(adrp(a + 4 * len(code), 19, 0x2593000))   # adrp x19,#0x2593000
-    emit(0x91000000 | (0x788 << 10) | (19 << 5) | 19)   # add x19,x19,#0x788
+    emit(adrp(a + 4 * len(code), 19, G_PAGE))   # adrp x19,#G_PAGE
+    emit(0x91000000 | (G_LOW << 10) | (19 << 5) | 19)   # add x19,x19,#G_LOW
     assert len(code) <= 23
     while len(code) < 23:
         code.append(NOP)
@@ -139,8 +140,25 @@ def patch_blocks(d):
             put(d, a, v)
 
 
+def use(d):
+    for cfg in CFGS:
+        a = cfg['INIT_LO'] + 24
+        x = w(d, a)
+        if (x & 0xFC000000) != 0x94000000 or w(d, cfg['INIT_LO']) != 0x52800500:
+            continue
+        o = x & 0x3FFFFFF
+        if o & (1 << 25):
+            o -= 1 << 26
+        if a + o * 4 == cfg['CHECK_FN']:
+            globals().update(cfg)
+            globals()['INIT_HI'] = cfg['INIT_LO'] + 0x58
+            return
+    raise AssertionError('unsupported libpayback3.so (not v3.0.3 / v3.0.4)')
+
+
 def patch_so(data):
     d = bytearray(data)
+    use(d)
     for a in range(CAVE_HOOK, CAVE_HOOK + 20, 4):
         assert w(d, a) == 0, 'hook cave not empty'
     for a in range(CAVE_STR, CAVE_STR + 12, 4):

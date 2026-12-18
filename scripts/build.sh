@@ -30,12 +30,7 @@ echo "input: package=$pkg versionCode=$vcode"
 [ "$pkg" = "$EXPECTED_PACKAGE" ] || { echo "::error::package $pkg != $EXPECTED_PACKAGE"; exit 1; }
 case " $SUPPORTED_VERSION_CODES " in *" $vcode "*) ;; *) echo "::error::versionCode $vcode not in ($SUPPORTED_VERSION_CODES) (patches target the builds in this repo's README)"; exit 1;; esac
 
-# patch_fps.py and patch_menu.py use hard-coded v3.0.3 addresses. They are not ported to other versions yet:
-# turn them off there (the shaders then get the baked TAA/indirect values instead of runtime sentinels).
-if [ "$vcode" != "20" ]; then
-  echo "::warning::versionCode $vcode: 120 FPS option and in-game graphics rows are not ported to this version; using baked workflow values"
-  export P3_RUNTIME=0 P3_FPS120=0
-fi
+# patch_fps.py and patch_menu.py carry per-version site tables (v3.0.3 = 20, v3.0.4 = 22) and abort on any other lib.
 
 cp "$WORK"/in/*.apk "$WORK/stage/"
 
