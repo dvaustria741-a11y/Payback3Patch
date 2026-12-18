@@ -4,9 +4,9 @@
 # Required env: APKTOOL_JAR, ZIPALIGN, APKSIGNER, AAPT2, KEYSTORE, KS_PASS, KEY_ALIAS, KEY_PASS
 set -euo pipefail
 
-# Provenance: read from the uploaded Payback_3_3_0_3 .apks (base.apk manifest), not assumed.
+# Provenance: read from the uploaded .apks (base.apk manifest), not assumed.
 EXPECTED_PACKAGE="net.apex_designs.pb3"
-EXPECTED_VERSION_CODE="20"
+SUPPORTED_VERSION_CODES="20 22"   # 20 = v3.0.3, 22 = v3.0.4
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$ROOT/work"
@@ -28,7 +28,14 @@ pkg="$("$AAPT2" dump packagename "$WORK/in/base.apk")"
 vcode="$("$AAPT2" dump badging "$WORK/in/base.apk" | sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p")"
 echo "input: package=$pkg versionCode=$vcode"
 [ "$pkg" = "$EXPECTED_PACKAGE" ] || { echo "::error::package $pkg != $EXPECTED_PACKAGE"; exit 1; }
-[ "$vcode" = "$EXPECTED_VERSION_CODE" ] || { echo "::error::versionCode $vcode != $EXPECTED_VERSION_CODE (patches target the build in this repo's README)"; exit 1; }
+case " $SUPPORTED_VERSION_CODES " in *" $vcode "*) ;; *) echo "::error::versionCode $vcode not in ($SUPPORTED_VERSION_CODES) (patches target the builds in this repo's README)"; exit 1;; esac
+
+# patch_fps.py and patch_menu.py use hard-coded v3.0.3 addresses. They are not ported to other versions yet:
+# turn them off there (the shaders then get the baked TAA/indirect values instead of runtime sentinels).
+if [ "$vcode" != "20" ]; then
+  echo "::warning::versionCode $vcode: 120 FPS option and in-game graphics rows are not ported to this version; using baked workflow values"
+  export P3_RUNTIME=0 P3_FPS120=0
+fi
 
 cp "$WORK"/in/*.apk "$WORK/stage/"
 

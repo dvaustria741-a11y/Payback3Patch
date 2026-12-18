@@ -3,13 +3,13 @@
 Builds a re-signed (and optionally patched) Payback 3 split APK set in GitHub Actions.
 
 Target build (read from the manifest of the `.apks` this repo was set up with):
-`net.apex_designs.pb3`, versionCode 20 (v3.0.3). The build aborts on any other package or versionCode.
+`net.apex_designs.pb3`, versionCode 20 (v3.0.3) or 22 (v3.0.4). The build aborts on any other package or versionCode. On v3.0.4 the 120 FPS option and the in-game graphics rows are off (not ported yet); the workflow values are baked in instead.
 
 ## 1. Place the original .apks (once)
 
 1. Repo page > **Releases** > **Draft a new release**.
 2. Tag: `base-apk` (create new tag on publish). Title: anything.
-3. Attach `Payback_3_3_0_3_HQ.apks` (v3.0.3 with the HD textures bundled as `assets/hq_pack.zip`) (drag it in or use the attach box; GitHub allows 2 GB per asset).
+3. Attach `Payback_3_3_0_4_HQ.apks` (v3.0.4 with the HD textures bundled as `assets/hq_pack.zip`) (drag it in or use the attach box; GitHub allows 2 GB per asset).
 4. **Publish release**. Exactly one `.apks` file may be on that release.
 
 The repo is public, so release assets are public too.

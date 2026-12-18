@@ -14,7 +14,7 @@ are exact (-0.25, -0.5, -0.75, -1.0 ...); others are truncated.
 import os, struct, sys, zipfile
 
 LIB = 'lib/arm64-v8a/libpayback3.so'
-SITES = [(0x163480, 0x54c4a4), (0x1642f4, 0x552024)]
+SITES = [(0x163480, 0x54c4a4), (0x1642f4, 0x552024), (0x164734, 0x551fc4)]
 SITE_WORD = 0x29000000 | (0x3A << 15) | (31 << 10) | (31 << 5) | 11
 RET = 0xD65F03C0
 
