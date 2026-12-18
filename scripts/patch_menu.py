@@ -29,13 +29,15 @@ CAVE_MAX = 0x3000
 PHDR_NOTE = 0x40 + 8 * 0x38
 SEG_ALIGN = 0x4000
 BSS_OLD_END = 0x537AE58          # p_vaddr 0x5d2400 + p_memsz 0x4da8a58
-# Our data lives right after the old .bss end: [flags][mip][taa][ind] (16 bytes) then the 17-row table (408 bytes).
-# The menu code may read more rows than the table holds (it copies page rows in fixed-size chunks), so .bss is
-# extended by one page of zeros after the table (only p_memsz of the .bss PT_LOAD changes).
+# Our data lives right after the old .bss end: [flags][mip][taa][ind] (16 bytes) then the 18-row table (432 bytes):
+# header + 12 old rows + 3 new rows + end row (type 34) + back-link row (type 1 -> parent page node).
+# The back-link row sits right after the end row in the original data; the menu code follows it when the page opens,
+# so it MUST be copied too (a zero row there = null parent = crash when opening Graphics).
+# .bss is extended by one page (only p_memsz of the .bss PT_LOAD changes) so the table never crosses the segment end.
 BSS = BSS_OLD_END
 BSS_TABLE = BSS + 0x10
 MEMSZ_ADD = 0x1000
-assert BSS % 8 == 0 and (BSS & 0xFFF) + 0x10 + 17 * 24 + 0x300 <= 0x1000 + 0x1000
+assert BSS % 8 == 0 and (BSS & 0xFFF) + 0x10 + 18 * 24 + 0x300 <= 0x1000 + 0x1000
 PHDR_LOAD3_MEMSZ = 0x40 + 3 * 0x38 + 0x28
 DATA_DELTA = 0x5b7650 - 0x5bb650                          # vaddr -> file offset inside .data.rel.ro
 NODE_PTR_FILEOFF = 0x5c3090 + DATA_DELTA   # RELR slot: file holds the unrelocated value
@@ -192,7 +194,7 @@ def build(site, bias_default_ok=True):
         a.adr(8, 'opt_' + name); a.w(str_x(8, 13, o + 8))
         a.w(add_x_i(8, 11, VAL_OFF[name])); a.w(str_x(8, 13, o + 16))
     a.addr(9, OLD_TERM)
-    for q in range(3):
+    for q in range(6):                       # end row (type 34) + the back-link row (type 1 -> parent node) that follows it
         a.w(ldr_x(10, 9, 8 * q)); a.w(str_x(10, 13, 72 + 8 * q))
     a.label('bt_ret'); a.w(RET)
 
@@ -334,6 +336,7 @@ def patch_so(data):
         assert w(d, c) == bl_(c, PLT_CREATE_SHADER), 'shader call changed at %x' % c
     assert struct.unpack_from('<Q', d, NODE_PTR_FILEOFF)[0] == OLD_TABLE, 'page node pointer changed'
     assert w(d, OLD_TERM + DATA_DELTA) == 34 and w(d, OLD_TABLE + 24 + DATA_DELTA) == 35
+    assert w(d, OLD_TERM + 24 + DATA_DELTA) == 1 and struct.unpack_from('<Q', d, OLD_TERM + 32 + DATA_DELTA)[0] == 0x5c3058, 'back-link row changed'
     nt = struct.unpack_from('<IIQQQQQQ', d, PHDR_NOTE)
     assert nt[0] == 4 and nt[2] == 0x238 and nt[5] == 0xbc, 'phdr #8 is not the PT_NOTE we expect'
     words, L = build(site)
