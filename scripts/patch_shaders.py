@@ -20,7 +20,7 @@ def patch_taa_floor(blob):
     """TAA_frag: weight = min(1, weight + motion.z)  ->  weight = max(that, K).
     K = env P3_TAA_MIN (default 0.7). Higher K = sharper, less ghosting, more shimmer and grain.
     Costs one FMax per pixel."""
-    K = float(os.environ.get('P3_TAA_MIN', '0.5'))
+    K = float(os.environ.get('P3_TAA_MIN', '0.15'))
     w = words(blob)
     var_w = None; f32 = None
     for i, op, n in insns(w):
@@ -49,7 +49,7 @@ def patch_taa_floor(blob):
 def patch_taa_floor_opt(blob):
     """TAA_frag_Opt has no debug names. Same edit: the single scalar FMin(1.0, x) that clamps the
     blend weight gets its result renamed and a FMax(that, K) defines the original id."""
-    K = float(os.environ.get('P3_TAA_MIN', '0.5'))
+    K = float(os.environ.get('P3_TAA_MIN', '0.15'))
     w = words(blob)
     f32 = None; one = None
     for i, op, n in insns(w):
@@ -91,6 +91,112 @@ def patch_motion_noise(blob):
     w[i+4] = w[i+3]
     return struct.pack('<%dI' % len(w), *w)
 
+def f32_id(w):
+    return next(w[i+1] for i, op, n in insns(w) if op == 22 and w[i+2] == 32)
+
+def const_f32(w, val):
+    """Id of a float32 OpConstant == val; added before the first function if missing."""
+    f32 = f32_id(w); bits = struct.unpack('<I', struct.pack('<f', val))[0]
+    for i, op, n in insns(w):
+        if op == 43 and n == 4 and w[i+1] == f32 and w[i+3] == bits: return w[i+2]
+    first_fn = next(i for i, op, n in insns(w) if op == 54)
+    cid = w[3]; w[3] += 1
+    w[first_fn:first_fn] = [(4 << 16) | 43, f32, cid, bits]
+    return cid
+
+def patch_shadow_noise(blob):
+    """Per-frame lighting noise in the directional light shader:
+    1) ShadowNoise() (PCG hash of fragCoord+frame) returns a constant instead: no PCF rotation grain
+       and no dithered cascade blend (fract(29*c+0.17)=0.5 -> hard seam mid-blend).
+    2) ssNoise (screen-space contact shadow jitter, IGN + frame) is stored as a constant 0.5.
+    EXPERIMENTAL, off by default: only runs with P3_SHADOW_NOISE=0. Modules without these patterns are untouched."""
+    if os.environ.get('P3_SHADOW_NOISE', '1') == '1':
+        return blob
+    w = words(blob)
+    u = {}
+    for i, op, n in insns(w):
+        if op == 43 and n == 4 and w[i+3] in (1597334677, 3812015801): u[w[i+3]] = w[i+2]
+    if len(u) != 2: return blob
+    f32 = f32_id(w)
+    c_noise = const_f32(w, 0.33 / 29.0)
+    c_half = const_f32(w, 0.5)
+    k_ign = struct.unpack('<I', struct.pack('<f', 52.9829178))[0]
+    ign = next((w[i+2] for i, op, n in insns(w) if op == 43 and n == 4 and w[i+1] == f32 and w[i+3] == k_ign), None)
+    ins = list(insns(w)); changed = 0
+    # ShadowNoise (standalone or inlined into main): the one FMul(float(hash), 2^-32) in a function
+    # that uses both hash constants becomes OpCopyObject of the constant (+ OpNop to keep size).
+    k32 = 0x2F800000
+    c32 = next((w[i+2] for i, op, n in insns(w) if op == 43 and n == 4 and w[i+1] == f32 and w[i+3] == k32), None)
+    fn_start = None
+    for k, (i, op, n) in enumerate(ins):
+        if op == 54: fn_start = k
+        if op == 56 and fn_start is not None:
+            body = ins[fn_start:k]
+            used = set(x for (j, o, m) in body for x in w[j+1:j+m])
+            if c32 and u[1597334677] in used and u[3812015801] in used:
+                fm = [j for (j, o, m) in body if o == 133 and m == 5 and c32 in w[j+3:j+5]]
+                assert len(fm) == 1, 'ShadowNoise: expected one FMul by 2^-32, got %d' % len(fm)
+                j = fm[0]
+                w[j:j+5] = [(4 << 16) | 83, w[j+1], w[j+2], c_noise, (1 << 16)]; changed += 1
+            fn_start = None
+    # ssNoise: Store of Fract(FAdd(FMul(x, 52.98...), frame))
+    if ign:
+        for k, (i, op, n) in enumerate(ins):
+            if op == 133 and ign in w[i+3:i+5]:
+                add = next(j for j in range(k+1, k+4) if ins[j][1] == 129)
+                fr = next(j for j in range(add+1, add+4) if ins[j][1] == 12 and ins[j][2] == 6 and w[ins[j][0]+4] == 10)
+                rid = w[ins[fr][0]+2]
+                for (j, o, m) in ins[fr:fr+6]:
+                    if o == 62 and w[j+2] == rid: w[j+2] = c_half; changed += 1
+    return struct.pack('<%dI' % len(w), *w) if changed else blob
+
+def patch_indirect_noise(blob):
+    """IndirectPass: blue-noise texel (Texture_Sample fetched at invocation & 63) seeds the indirect
+    ray directions and an 8-bit dither. Replace the fetch with a constant (0.5,0.5,0.5,0.5):
+    no sampling grain, dither term (n-0.5)/127 becomes 0. EXPERIMENTAL, off by default: only runs with P3_INDIRECT_NOISE=0."""
+    if os.environ.get('P3_INDIRECT_NOISE', '1') == '1':
+        return blob
+    w = words(blob)
+    c63 = next((w[i+2] for i, op, n in insns(w) if op == 44 and n == 5 and w[i+3] == w[i+4]
+                and any(o2 == 43 and w[j+2] == w[i+3] and w[j+3] == 63 for j, o2, m in insns(w))), None)
+    assert c63, 'v2int(63,63) not found'
+    ands = {w[i+2] for i, op, n in insns(w) if op == 199 and c63 in w[i+4:i+5]}
+    assert ands, 'AND 63 not found'
+    ins = list(insns(w))
+    hits = [i for i, op, n in ins if op == 95 and n == 7 and w[i+4] in ands]
+    assert len(hits) == 1, 'expected one blue-noise fetch, got %d' % len(hits)
+    h = hits[0]
+    c = const_f32(w, 0.5)
+    ins = list(insns(w)); h = next(i for i, op, n in ins if op == 95 and n == 7 and w[i+4] in ands)
+    ty, rid = w[h+1], w[h+2]
+    cv = w[3]; w[3] += 1
+    first_fn = next(i for i, op, n in insns(w) if op == 54)
+    w[first_fn:first_fn] = [(7 << 16) | 44, ty, cv, c, c, c, c]
+    h += 7
+    w[h:h+7] = [(4 << 16) | 83, ty, rid, cv, 0, 0, 0][:4] + [(1 << 16) | 0] * 3   # OpCopyObject + 3 OpNop
+    return struct.pack('<%dI' % len(w), *w)
+
+def patch_light_all(blob):
+    return patch_shadow_noise(blob)
+
+def patch_indirect_history(blob):
+    """TAAPrePass1 blends the new indirect-light (SH) frame into history with base weight
+    interp = 0.08 (x tap-spread factor; max'd with the post-disocclusion ramp 1/(n+1), so recovery
+    after rejection stays fast). That 0.08 OpConstant has exactly one use. Lower it = more frames
+    averaged = less indirect-light grain, slower reaction to lighting changes.
+    P3_INDIRECT_INTERP (default 0.04; 0.08 = original)."""
+    v = float(os.environ.get('P3_INDIRECT_INTERP', '0.04'))
+    old = struct.unpack('<I', struct.pack('<f', 0.08))[0]
+    if abs(v - 0.08) < 1e-6: return blob
+    w = words(blob); f32 = f32_id(w)
+    ids = [i for i, op, n in insns(w) if op == 43 and n == 4 and w[i+1] == f32 and w[i+3] == old]
+    assert len(ids) == 1, 'expected one 0.08 constant, got %d' % len(ids)
+    cid = w[ids[0]+2]
+    uses = [i for i, op, n in insns(w) if op != 43 and op != 71 and cid in w[i+1:i+n]]
+    assert len(uses) == 1, 'expected one use of 0.08, got %d' % len(uses)
+    w[ids[0]+3] = struct.unpack('<I', struct.pack('<f', v))[0]
+    return struct.pack('<%dI' % len(w), *w)
+
 PATCHES = {
     'TAA_frag.spv': patch_taa_floor,
     'TAA_frag_Opt.spv': patch_taa_floor_opt,
@@ -98,6 +204,10 @@ PATCHES = {
     'TonemapLens_frag_EDR.spv': patch_motion_noise,
     'TonemapLens_frag_Opt.spv': patch_motion_noise,
     'Tonemap_frag_Opt.spv': patch_motion_noise,
+    'TAAPrePass1_frag.spv': patch_indirect_history,
+    'TAAPrePass1_frag_Opt.spv': patch_indirect_history,
+    'TAAPrePass1_frag_ShAtlas.spv': patch_indirect_history,
+    'TAAPrePass1_frag_ShAtlas_Opt.spv': patch_indirect_history,
 }
 
 def main(path):
@@ -119,6 +229,12 @@ def main(path):
         b = d[off:off+sz]
         if nm in PATCHES:
             b = PATCHES[nm](b); done.add(nm); print('patched', nm, sz, '->', len(b))
+        if nm.startswith('IndirectPass_comp'):
+            b = patch_indirect_noise(b); print('indirect', nm, '->', len(b))
+        if nm.endswith('.spv') and nm not in PATCHES and nm.startswith('Light'):
+            nb = patch_shadow_noise(b)
+            if nb is not b: print('shadow', nm, len(b), '->', len(nb))
+            b = nb
         blobs[k] = b
     assert done == set(PATCHES), 'missing: %s' % (set(PATCHES) - done)
     out = bytearray(d[:base]); pos = base
