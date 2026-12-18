@@ -9,7 +9,7 @@ import lzma, os, struct, sys
 
 # P3_RUNTIME=1 (default): the TAA floor and indirect-blend constants are NaN-pattern sentinels that the game's
 # native hook (scripts/patch_menu.py) replaces in memory with the value chosen in Options > Graphics.
-RUNTIME = os.environ.get('P3_RUNTIME', '1') != '0'
+RUNTIME = os.environ.get('P3_RUNTIME', '1') != '0' and (int(os.environ.get('P3_MENU_PARTS', '1f'), 16) & 4) != 0
 SENT_TAA = 0x7F8AB001
 SENT_IND = 0x7F8AB002
 

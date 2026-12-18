@@ -31,6 +31,9 @@ on:
         description: "Adjustable MIP BIAS / TAA FLOOR / INDIRECT BLEND rows in Options > Graphics (on = the taa/indirect/mip inputs above are ignored)"
         type: boolean
         default: true
+      menu_parts:
+        description: "Debug: hex mask of the new native hooks (1 rows, 2 phrase, 4 shader, 8 mip, 10 save/load). Default 1f = all"
+        default: '1f'
       merge_single_apk:
         description: Also merge the signed splits into one APK (optional, untested)
         type: boolean
@@ -109,6 +112,7 @@ jobs:
           P3_INDIRECT_NOISE: ${{ inputs.remove_indirect_noise && '0' || '1' }}
           P3_MIP_BIAS: ${{ inputs.mip_bias || '0' }}
           P3_RUNTIME: ${{ github.event.inputs.runtime_menu == 'false' && '0' || '1' }}
+          P3_MENU_PARTS: ${{ github.event.inputs.menu_parts || '1f' }}
           P3_FPS120: ${{ github.event.inputs.fps120 == 'false' && '0' || '1' }}
         run: scripts/build.sh input/*.apks
 

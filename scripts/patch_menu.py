@@ -15,7 +15,7 @@ New rows (type-35 cyclers like the existing ones):  MIP BIAS, TAA FLOOR, INDIREC
   * Row/value labels use phrase ids 0x2000.. served by a hook on the phrase lookup (0x2fc988); supersedes
     the small "120" hook from patch_fps.py (the "120" string is in the new table too).
 All code/data goes in a zero run in .rodata (inside the R+X segment). Sites verified for v3.0.3 (versionCode 20) only.
-Env: P3_RUNTIME (default 1, 0 = off).
+Env: P3_RUNTIME (default 1, 0 = off), P3_MENU_PARTS (hex mask for bisecting a crash, default 1f).
 """
 import os, struct, sys, zipfile
 
@@ -312,6 +312,9 @@ def w(d, a): return struct.unpack_from('<I', d, a)[0]
 def put(d, a, v): struct.pack_into('<I', d, a, v & 0xFFFFFFFF)
 
 
+PARTS = int(os.environ.get('P3_MENU_PARTS', '1f'), 16)   # 1 rows+table, 2 phrase hook, 4 shader hook, 8 mip hook, 10 save/load + sampler-ensure
+
+
 def patch_so(data):
     d = bytearray(data)
     site = next((s for s in MIP_SITES if w(d, s) == MIP_SITE_WORD), None)
@@ -325,14 +328,19 @@ def patch_so(data):
     assert all(x == 0 for x in struct.unpack_from('<%dB' % (CAVE_END - CAVE), d, CAVE)), 'cave not empty'
     words, L = build(site)
     for i, v in enumerate(words): put(d, CAVE + 4 * i, v)
-    put(d, SAVE_FN, b_(SAVE_FN, L['h_save']))
-    put(d, SAMPLER_CALL, bl_(SAMPLER_CALL, L['h_samp']))
-    for c in SHADER_CALLS: put(d, c, bl_(c, L['h_shader']))
-    put(d, LOOKUP, b_(LOOKUP, L['h_phrase']))
-    put(d, site, b_(site, L['h_mip']))
-    assert struct.unpack_from('<Q', d, CTOR0_FILEOFF)[0] == CTOR0_ORIG, 'init_array[0] changed'
-    struct.pack_into('<Q', d, CTOR0_FILEOFF, L['h_ctor'])
-    struct.pack_into('<Q', d, NODE_PTR_FILEOFF, BSS_TABLE)
+    if PARTS & 0x10:
+        put(d, SAVE_FN, b_(SAVE_FN, L['h_save']))
+        put(d, SAMPLER_CALL, bl_(SAMPLER_CALL, L['h_samp']))
+    if PARTS & 0x04:
+        for c in SHADER_CALLS: put(d, c, bl_(c, L['h_shader']))
+    if PARTS & 0x02:
+        put(d, LOOKUP, b_(LOOKUP, L['h_phrase']))
+    if PARTS & 0x08:
+        put(d, site, b_(site, L['h_mip']))
+    if PARTS & 0x01:
+        assert struct.unpack_from('<Q', d, CTOR0_FILEOFF)[0] == CTOR0_ORIG, 'init_array[0] changed'
+        struct.pack_into('<Q', d, CTOR0_FILEOFF, L['h_ctor'])
+        struct.pack_into('<Q', d, NODE_PTR_FILEOFF, BSS_TABLE)
     memsz = struct.unpack_from('<Q', d, PHDR_LOAD3_MEMSZ)[0]
     assert memsz == 0x4da8a58, 'unexpected .bss size'
     struct.pack_into('<Q', d, PHDR_LOAD3_MEMSZ, memsz + MEMSZ_ADD)
