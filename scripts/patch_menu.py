@@ -37,12 +37,21 @@ BSS_OLD_END = 0x537AE58          # p_vaddr 0x5d2400 + p_memsz 0x4da8a58
 BSS = BSS_OLD_END
 BSS_TABLE = BSS + 0x10
 MEMSZ_ADD = 0x1000
-assert BSS % 8 == 0 and (BSS & 0xFFF) + 0x10 + 18 * 24 + 0x300 <= 0x1000 + 0x1000
+assert BSS % 8 == 0 and (BSS & 0xFFF) + 0x10 + 2 * 18 * 24 + 0x300 <= 0x1000 + 0x1000
 PHDR_LOAD3_MEMSZ = 0x40 + 3 * 0x38 + 0x28
 DATA_DELTA = 0x5b7650 - 0x5bb650                          # vaddr -> file offset inside .data.rel.ro
 NODE_PTR_FILEOFF = 0x5c3090 + DATA_DELTA   # RELR slot: file holds the unrelocated value
 OLD_TABLE = 0x5c2e00
 OLD_TERM = 0x5c2f38
+OLD_TABLE2 = 0x5c37f0             # the in-game (pause menu) copy of the Graphics page
+OLD_TERM2 = 0x5c3928
+NODE_PTR2_FILEOFF = 0x5c3a80 + DATA_DELTA
+BSS_TABLE2 = BSS_TABLE + 18 * 24
+FPS_OFF = 0x10 + 2 * 18 * 24                              # saved Target FPS value (u32) after both tables
+FPS_LOAD_CALL = 0x37cd54         # bl 0x180638 (fps value -> list index) in the Payback.ini loader
+FPS_FN = 0x180638
+FPS_IDX = 0x4271080              # Target FPS list index (row value pointer)
+FPS_GET = 0x1805dc               # list index -> fps value
 LOOKUP = 0x2fc988
 SAVE_FN = 0x37c908
 SAMPLER_CALL = 0x2e774c          # bl 0x118b6c (sampler creation entry)
@@ -167,7 +176,7 @@ def build(site, bias_default_ok=True):
     # read P3Patch.ini into a 16-byte stack buffer at sp+0x30
     a.adr(0, 'fname'); a.w(movz_w(1, 2)); a.bl(F_OPEN); a.cbz(0, 'ens_done')
     a.w(mov_x(20, 0))
-    a.w(add_x_i(1, 31, 0x30)); a.w(movz_w(2, 16)); a.bl(F_READ)
+    a.w(add_x_i(1, 31, 0x30)); a.w(movz_w(2, 20)); a.bl(F_READ)
     a.w(cmp_w_i(0, 1)); a.bcond(1, 'ens_close')
     a.w(ldr_w(8, 31, 0x30)); a.w(movz_w(9, MAGIC & 0xFFFF)); a.w(movk_w(9, MAGIC >> 16, 16))
     a.w(cmp_w(8, 9)); a.bcond(1, 'ens_close')
@@ -175,6 +184,7 @@ def build(site, bias_default_ok=True):
         off = VAL_OFF[name]
         a.w(ldr_w(8, 31, 0x30 + off)); a.w(cmp_w_i(8, n)); a.bcond(2, 'skip_' + name)   # b.hs
         a.w(str_w(8, 19, off)); a.label('skip_' + name)
+    a.w(ldr_w(8, 31, 0x40)); a.w(str_w(8, 19, FPS_OFF))
     a.label('ens_close'); a.w(mov_x(0, 20)); a.bl(F_CLOSE)
     a.label('ens_done')
     a.w(ldp_off(19, 20, 31, 0x10)); a.w(ldp_off(21, 22, 31, 0x20)); a.w(ldp_post(29, 30, 31, 0x50)); a.w(RET)
@@ -184,18 +194,19 @@ def build(site, bias_default_ok=True):
     a.addr(11, BSS)
     a.w(ldr_w(8, 11, 0)); a.ref(tbnz_w(8, 1, 'bt_ret'))             # bit1 = table built
     a.w(add_w_i(8, 8, 2)); a.w(str_w(8, 11, 0))
-    a.addr(12, OLD_TABLE); a.addr(13, BSS_TABLE)
-    a.w(movz_w(8, 39))                       # header + 12 rows = 312 bytes = 39 qwords
-    a.label('cp'); a.w(ldr_x_post(9, 12, 8)); a.w(str_x_post(9, 13, 8)); a.w(subs_w_i(8, 8, 1)); a.bcond(1, 'cp')
-    for k, name in enumerate(('mip', 'taa', 'ind')):
-        o = 24 * k
-        a.w(movz_w(8, 35)); a.w(str_w(8, 13, o))
-        a.w(movz_w(8, ID_ROW[name])); a.w(str_w(8, 13, o + 4))
-        a.adr(8, 'opt_' + name); a.w(str_x(8, 13, o + 8))
-        a.w(add_x_i(8, 11, VAL_OFF[name])); a.w(str_x(8, 13, o + 16))
-    a.addr(9, OLD_TERM)
-    for q in range(6):                       # end row (type 34) + the back-link row (type 1 -> parent node) that follows it
-        a.w(ldr_x(10, 9, 8 * q)); a.w(str_x(10, 13, 72 + 8 * q))
+    for sfx, src, term, dst in (('', OLD_TABLE, OLD_TERM, BSS_TABLE), ('2', OLD_TABLE2, OLD_TERM2, BSS_TABLE2)):
+        a.addr(12, src); a.addr(13, dst)
+        a.w(movz_w(8, 39))                       # header + 12 rows = 312 bytes = 39 qwords
+        a.label('cp' + sfx); a.w(ldr_x_post(9, 12, 8)); a.w(str_x_post(9, 13, 8)); a.w(subs_w_i(8, 8, 1)); a.bcond(1, 'cp' + sfx)
+        for k, name in enumerate(('mip', 'taa', 'ind')):
+            o = 24 * k
+            a.w(movz_w(8, 35)); a.w(str_w(8, 13, o))
+            a.w(movz_w(8, ID_ROW[name])); a.w(str_w(8, 13, o + 4))
+            a.adr(8, 'opt_' + name); a.w(str_x(8, 13, o + 8))
+            a.w(add_x_i(8, 11, VAL_OFF[name])); a.w(str_x(8, 13, o + 16))
+        a.addr(9, term)
+        for q in range(6):                       # end row (type 34) + the back-link row (type 1 -> parent node) that follows it
+            a.w(ldr_x(10, 9, 8 * q)); a.w(str_x(10, 13, 72 + 8 * q))
     a.label('bt_ret'); a.w(RET)
 
     # ======================= init_array constructor: build the table before anything runs =======================
@@ -212,10 +223,14 @@ def build(site, bias_default_ok=True):
     a.bl('ensure')
     a.addr(19, BSS)
     a.w(movz_w(8, MAGIC & 0xFFFF)); a.w(movk_w(8, MAGIC >> 16, 16)); a.w(str_w(8, 31, 0x20))
+    a.w(ldr_w(0, 19, FPS_OFF)); a.w(ldr_w(8, 19, 0)); a.ref(tbnz_w(8, 2, 'sv_live'))     # bit2 = game's load already applied
+    a.b('sv_fps')
+    a.label('sv_live'); a.addr(8, FPS_IDX); a.w(ldr_w(0, 8, 0)); a.bl(FPS_GET)
+    a.label('sv_fps'); a.w(str_w(0, 31, 0x30)); a.w(str_w(0, 19, FPS_OFF))
     for name in ('mip', 'taa', 'ind'):
         a.w(ldr_w(8, 19, VAL_OFF[name])); a.w(str_w(8, 31, 0x20 + VAL_OFF[name]))
     a.adr(0, 'fname'); a.w(movz_w(1, 3)); a.bl(F_OPEN); a.cbz(0, 'sv_done')
-    a.w(mov_x(20, 0)); a.w(add_x_i(1, 31, 0x20)); a.w(movz_w(2, 16)); a.bl(F_WRITE)
+    a.w(mov_x(20, 0)); a.w(add_x_i(1, 31, 0x20)); a.w(movz_w(2, 20)); a.bl(F_WRITE)
     a.w(mov_x(0, 20)); a.bl(F_CLOSE)
     a.label('sv_done'); a.w(ldp_off(19, 20, 31, 0x10)); a.w(ldp_post(29, 30, 31, 0x40)); a.w(RET)
 
@@ -228,6 +243,15 @@ def build(site, bias_default_ok=True):
     a.w(ldp_post(29, 30, 31, 0x50))
     a.w(stp_pre(29, 30, 31, -0x40))                     # displaced first instruction of SAVE_FN
     a.b(SAVE_FN + 4)
+
+    # ======================= hook: Target FPS restore (replaces bl FPS_FN in the Payback.ini loader) =======================
+    a.label('h_fps')
+    a.w(stp_pre(29, 30, 31, -0x20)); a.w(MOV_FP); a.w(str_w(0, 31, 0x10))
+    a.bl('ensure')
+    a.addr(8, BSS)
+    a.w(ldr_w(9, 8, FPS_OFF)); a.w(ldr_w(10, 8, 0)); a.w(0x321E0000 | (10 << 5) | 10); a.w(str_w(10, 8, 0))   # orr w10,w10,#4
+    a.w(ldr_w(0, 31, 0x10)); a.cbz_w(9, 'hf_done'); a.w(0x2A0003E0 | (9 << 16))                                 # mov w0,w9
+    a.label('hf_done'); a.w(ldp_post(29, 30, 31, 0x20)); a.b(FPS_FN)
 
     # ======================= hook: before sampler creation =======================
     a.label('h_samp')
@@ -335,6 +359,9 @@ def patch_so(data):
     for c in SHADER_CALLS:
         assert w(d, c) == bl_(c, PLT_CREATE_SHADER), 'shader call changed at %x' % c
     assert struct.unpack_from('<Q', d, NODE_PTR_FILEOFF)[0] == OLD_TABLE, 'page node pointer changed'
+    assert struct.unpack_from('<Q', d, NODE_PTR2_FILEOFF)[0] == OLD_TABLE2, 'in-game page node pointer changed'
+    assert w(d, OLD_TERM2 + DATA_DELTA) == 34 and w(d, OLD_TABLE2 + 24 + DATA_DELTA) == 35 and w(d, OLD_TERM2 + 24 + DATA_DELTA) == 1, 'in-game table changed'
+    assert w(d, FPS_LOAD_CALL) == bl_(FPS_LOAD_CALL, FPS_FN), 'fps load call changed'
     assert w(d, OLD_TERM + DATA_DELTA) == 34 and w(d, OLD_TABLE + 24 + DATA_DELTA) == 35
     assert w(d, OLD_TERM + 24 + DATA_DELTA) == 1 and struct.unpack_from('<Q', d, OLD_TERM + 32 + DATA_DELTA)[0] == 0x5c3058, 'back-link row changed'
     nt = struct.unpack_from('<IIQQQQQQ', d, PHDR_NOTE)
@@ -349,6 +376,7 @@ def patch_so(data):
     if PARTS & 0x10:
         put(d, SAVE_FN, b_(SAVE_FN, L['h_save']))
         put(d, SAMPLER_CALL, bl_(SAMPLER_CALL, L['h_samp']))
+        put(d, FPS_LOAD_CALL, bl_(FPS_LOAD_CALL, L['h_fps']))
     if PARTS & 0x04:
         for c in SHADER_CALLS: put(d, c, bl_(c, L['h_shader']))
     if PARTS & 0x02:
@@ -359,6 +387,7 @@ def patch_so(data):
         assert struct.unpack_from('<Q', d, CTOR0_FILEOFF)[0] == CTOR0_ORIG, 'init_array[0] changed'
         struct.pack_into('<Q', d, CTOR0_FILEOFF, L['h_ctor'])
         struct.pack_into('<Q', d, NODE_PTR_FILEOFF, BSS_TABLE)
+        struct.pack_into('<Q', d, NODE_PTR2_FILEOFF, BSS_TABLE2)
     memsz = struct.unpack_from('<Q', d, PHDR_LOAD3_MEMSZ)[0]
     assert memsz == 0x4da8a58, 'unexpected .bss size'
     struct.pack_into('<Q', d, PHDR_LOAD3_MEMSZ, memsz + MEMSZ_ADD)
