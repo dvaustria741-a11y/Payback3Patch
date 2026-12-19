@@ -10,7 +10,8 @@ Now (v3.0.4 sites, every word checked before writing):
   caller     -> mov w10,w0 (uses the returned clip id)
 Moving + airborne only (flag byte 0, landing word still negative): cave B also forces layer weight 1.0 (the pose replaces the run cycle from
 takeoff, no 12-tick fade-in) and replaces the height-driven phase with time since takeoff: phase = min(1, ticks/64), so the whole clip
-(launch -> glide -> reach) plays over ~1s (real jumps last 0.6-1.0s) instead of saturating in the first tenth of a second or freezing on its last pose. The post-landing fade of a moving jump is also shortened (weight squared: ~18 ticks -> ~6), because the stock fade holds the last pose for ~0.3s and it read as a freeze.
+(launch -> glide -> reach) plays over ~1s (real jumps last 0.6-1.0s) instead of saturating in the first tenth of a second or freezing on its last pose. On touchdown a moving jump shows the clip's last frame (the landing crouch) while the stock 18-tick fade hands back to the run, instead of holding whatever
+airborne pose it happened to be in (that read as a freeze) and instead of snapping to the run (that felt weightless).
 Standing jump is untouched.
 P3_JUMP_SNAP=0 keeps the old fade-in and height phase. P3_JUMP_TICKS_LOG2=N changes the duration (2**N ticks).
 Other builds (store-site signature only): old behaviour, the stock clip 29 plays while moving too.
@@ -81,7 +82,7 @@ def patch_so(data):
              scvtf,                           # 9  scvtf s1,w11,#N
              0x1E207821,                      # 10 fminnm s1,s1,s0    clamp phase at 1.0
              0x14000003,                      # 11 b end
-             0x1E200800,                      # 12 land: fmul s0,s0,s0   weight t^2 -> t^4: the 18-tick post-landing fade becomes ~6 ticks
+             0x1E2E1001,                      # 12 land: fmov s1,#1.0   landing pose = last clip frame (GTA JUMP_land crouch), stock fade
              0xD503201F,                      # 13 nop
              b(CAVE_B + 56, RET1 + 4)]
     for i, v in enumerate(caveB): struct.pack_into('<I', d, CAVE_B + 4 * i, v)
