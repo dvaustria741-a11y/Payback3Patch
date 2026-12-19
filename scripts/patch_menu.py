@@ -14,8 +14,8 @@ New row (a type-35 cycler like the existing ones):  REMOVE GRAIN  (Off / On).
   * Row/value labels use phrase ids 0x2000.. served by a hook on the phrase lookup (0x2fc988); supersedes
     the small "120" hook from patch_fps.py (the "120" string is in the new table too).
 All code goes in a new R+X PT_LOAD (the unused PT_NOTE header re-used, bytes appended to the file). Sites verified for v3.0.3 (versionCode 20) and v3.0.4 (versionCode 22).
-RENDER DISTANCE row (second new row, after REMOVE GRAIN): a type-39 slider 10..100 % (step 1, default 100, an int at the row's value pointer, same as Resolution (%)), applies live. Same idea as the AdarshMPro mod: a hook on
-  the entry of the perspective-projection builder (fn with the `far < 50000` assert) scales the far plane: far' = min(far, max(min(far,50000)*pct/100, 3000)),
+RENDER DISTANCE row (second new row, after REMOVE GRAIN): a type-39 slider 25..100 % (step 1, default 100, an int at the row's value pointer, same as Resolution (%)), applies live. Same idea as the AdarshMPro mod: a hook on
+  the entry of the perspective-projection builder (fn with the `far < 50000` assert) scales the far plane: far' = min(far, max(min(far,50000)*pct/100, 10000)),
   so it never raises the far plane. The percent is stored in the second byte of the grain word of P3Patch.ini (0 / out of range = 100) (older files stay valid).
 Env: P3_RUNTIME (default 1, 0 = off), P3_MENU_PARTS (hex mask for bisecting a crash, default 3f).
 """
@@ -79,7 +79,7 @@ ROW_NAME = 'REMOVE GRAIN'
 VAL_GRAIN = 4                    # offset of the row value (u32 index) in the data header
 VAL_RD = 8                       # RENDER DISTANCE row value (u32 index) in the data header
 ROW2_NAME = 'Render Distance'
-RD_MIN, RD_MAX = 10, 100
+RD_MIN, RD_MAX = 25, 100   # 25% of the 40000 far plane = 10000: the sky dome (~4.2km) and the sun must stay inside it
 RD_DATA = 1 | (RD_MAX << 8) | (RD_MIN << 16) | (RD_MAX << 24)   # slider data: step, max, min, default (same layout as the Resolution (%) row)
 PROJ_SIG = bytes.fromhex('e923016dfd7b02a9fd83009108008a522a40201e68e8a8720101271e6020211e')   # bytes at PROJ_FN+4 (same in v3.0.3 / v3.0.4)
 PROJ_FIRST = 0xFC1D0FEA          # str d10,[sp,#-0x30]!  (displaced by the hook)
@@ -295,7 +295,7 @@ def build():
     a.w(scvtf_s_w(4, 10))                                     # s4 = pct
     a.ldr_s_lit(5, 'c_50000'); a.w(fminnm_s(5, 3, 5))         # s5 = min(far, 50000)
     a.w(fmul_s(5, 5, 4)); a.ldr_s_lit(4, 'c_001'); a.w(fmul_s(5, 5, 4))   # s5 = that * pct / 100
-    a.ldr_s_lit(4, 'c_3000'); a.w(fmaxnm_s(5, 5, 4))          # floor 3000
+    a.ldr_s_lit(4, 'c_floor'); a.w(fmaxnm_s(5, 5, 4))         # floor 10000 (below ~4.5km the sky dome and the sun get clipped)
     a.w(fminnm_s(3, 3, 5))                                    # far = min(far, s5): never raised
     a.label('hp_done')
     a.w(PROJ_FIRST)                                           # displaced first instruction
@@ -324,7 +324,7 @@ def build():
     while (a.pc & 15): a.w(0)
     a.label('c_50000'); a.w(f32bits(50000.0))
     a.label('c_001'); a.w(f32bits(0.01))
-    a.label('c_3000'); a.w(f32bits(3000.0))
+    a.label('c_floor'); a.w(f32bits(10000.0))
     while (a.pc & 15): a.w(0)
     a.label('strtab')
     ent = [b''] * 0x40
