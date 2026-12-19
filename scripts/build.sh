@@ -66,6 +66,10 @@ python3 "$ROOT/scripts/patch_fps.py" "$WORK/stage/split_config.arm64_v8a.apk"
 # (then the old workflow inputs bake the values in at build time).
 python3 "$ROOT/scripts/patch_menu.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
+# Radio song picker core (v3.0.4 only; appends to the patch_menu cave, so it must run after patch_menu.py). P3_RADIO=0 disables.
+# Play a song: write its 4-digit number (see tools/radio/README.md) into P3Radio.txt next to P3Patch.ini.
+python3 "$ROOT/scripts/patch_radio.py" "$WORK/stage/split_config.arm64_v8a.apk"
+
 # 16 KB page alignment needs build-tools 35+; fall back to 4 KB page alignment.
 if "$ZIPALIGN" 2>&1 | grep -q -- '-P'; then ZA_FLAGS=(-P 16 -f); else ZA_FLAGS=(-p -f); fi
 echo "zipalign flags: ${ZA_FLAGS[*]}"
