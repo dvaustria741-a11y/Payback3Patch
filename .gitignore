@@ -4,3 +4,5 @@ out/
 *.keystore
 *.apks
 *.apk
+__pycache__/
+*.pyc
