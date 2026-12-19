@@ -439,7 +439,7 @@ def use_version(d):
     raise AssertionError('unsupported libpayback3.so (not v3.0.3 / v3.0.4)')
 
 
-PARTS = int(os.environ.get('P3_MENU_PARTS', '7f'), 16)   # 40 object draw distance (v3.0.4), 1 row+table, 2 phrase hook, 4 shader hook (S sentinel), 10 save/load, 20 render distance (projection hook)
+PARTS = int(os.environ.get('P3_MENU_PARTS', '5f'), 16)   # 40 object draw distance (v3.0.4), 1 row+table, 2 phrase hook, 4 shader hook (S sentinel), 10 save/load, 20 far-plane scaling (projection hook; OFF by default: it blacked out the sky, the lower the slider the bigger the black area; set P3_MENU_PARTS=7f to test it)
 
 
 def patch_so(data):
