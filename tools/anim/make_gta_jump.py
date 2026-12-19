@@ -4,7 +4,7 @@ JUMP_launch_R / JUMP_glide poses, retargeted onto the Payback 3 skeleton (see gt
 Usage: make_gta_jump.py <male.dat(lzma)> <ped.ifp> <out.bin> [preview.png]"""
 import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np, animlib as L, gta_retarget as G
-# last frame = GTA JUMP_land crouch (pelvis -21cm): the patch shows it on touchdown. moving jump phase = ticks since takeoff / 64 (scripts/patch_jump.py): frame i is tick 8*i, i.e. GTA V JUMP_launch_R (20 ticks) then JUMP_glide at tick-20
+# last frame = GTA JUMP_land crouch (pelvis -21cm): the patch shows it on touchdown. moving jump phase = ticks since takeoff / 128 (scripts/patch_jump.py): frame i is game tick 16*i = GTA tick 8*i, i.e. GTA V JUMP_launch_R (20 ticks) then JUMP_glide at tick-20
 KEYS = [('launch', 0), ('launch', 8), ('launch', 16), ('glide', 4), ('glide', 12), ('glide', 20), ('glide', 28), ('glide', 36), ('land', 12)]
 NAME = {'launch': 'JUMP_launch_R', 'glide': 'JUMP_glide', 'land': 'JUMP_land'}
 def build(A, an, ease=0.0):

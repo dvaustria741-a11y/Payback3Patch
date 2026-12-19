@@ -82,6 +82,7 @@ def retarget_pose(A, ganims, name, tt, stand_g, stand_gta, conj=False, mirror=Fa
             Rn[b] = (Rn[p] @ (Rs[p].T @ Rs[b])) if p >= 0 else Rs[b]
         loc = Rn[b] if p < 0 else Rn[p].T @ Rn[b]
         q[b] = mat2q(loc.T)
+    q[14] = q[13]; q[22] = q[21]   # bones 14/22 are twin upper-arm bones (stock clips give them the same rotation as 13/21); left at the standing rotation they stretch/bend the arm skin
     tr = sample(bones[0], tt, 2); tr0 = sample(ganims['IDLE_stance'][0], 0, 2)
     if tr is not None and tr0 is not None:
         d = (tr - tr0) * 100 * root_scale; pos[1] = spos[1] + np.array([0, 0, d[2]]) * 0 + np.array([0, 0, d[2]])

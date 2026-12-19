@@ -9,8 +9,8 @@ Now (v3.0.4 sites, every word checked before writing):
   builder    -> cave B: returns the clip id (29 standing, RUN_CLIP moving) instead of 1; x8 kept alive by moving a scratch to w3
   caller     -> mov w10,w0 (uses the returned clip id)
 Moving + airborne only (flag byte 0, landing word still negative): cave B also forces layer weight 1.0 (the pose replaces the run cycle from
-takeoff, no 12-tick fade-in) and replaces the height-driven phase with time since takeoff: phase = min(1, ticks/64), so the whole clip
-(launch -> glide -> reach) plays over ~1s (real jumps last 0.6-1.0s) instead of saturating in the first tenth of a second or freezing on its last pose. On touchdown a moving jump shows the clip's last frame (the landing crouch) while a short (~6 tick) fade hands back to the run (the stock 18-tick fade is a ~0.3s hold that read as a freeze), instead of holding whatever
+takeoff, no 12-tick fade-in) and replaces the height-driven phase with time since takeoff: phase = min(1, ticks/128) (the tick is ~1/120 s, measured from recordings: a 32/64-tick clip finished early and froze on its last frame), so the whole clip
+plays over ~1s, about the length of a real jump (0.6-1.0s). On touchdown a moving jump shows the clip's last frame (the landing crouch) while the stock landing fade hands back to the run, instead of holding whatever
 airborne pose it happened to be in (that read as a freeze) and instead of snapping to the run (that felt weightless).
 Standing jump is untouched.
 P3_JUMP_SNAP=0 keeps the old fade-in and height phase. P3_JUMP_TICKS_LOG2=N changes the duration (2**N ticks).
@@ -36,7 +36,7 @@ BUILDER = {0x362b2c: (0x529A5208, 0x529A5203), 0x362b30: (0x72A81468, 0x72A81463
 RET1 = 0x362b5c
 CALLER = 0x126c5c
 CBZ_W9 = 0x340006A9; NOP = 0xD503201F
-PHASE_FBITS = int(os.environ.get('P3_JUMP_TICKS_LOG2', '6'))   # moving jump plays over 2**N ticks (1/60 s) from takeoff, default 64 (GTA V launch 20 + glide 44)
+PHASE_FBITS = int(os.environ.get('P3_JUMP_TICKS_LOG2', '7'))   # moving jump plays over 2**N ticks from takeoff, default 128. The game tick runs ~120/s (measured from recordings), so ~1.07s
 
 
 def b(frm, to):
@@ -83,7 +83,7 @@ def patch_so(data):
              0x1E207821,                      # 10 fminnm s1,s1,s0    clamp phase at 1.0
              0x14000003,                      # 11 b end
              0x1E2E1001,                      # 12 land: fmov s1,#1.0   landing pose = last clip frame (GTA JUMP_land crouch)
-             0x1E200800,                      # 13 fmul s0,s0,s0   weight t^2 -> t^4: the stock 18-tick fade becomes ~6 ticks (the 18-tick hold read as a freeze)
+             0xD503201F,                      # 13 nop (stock 18-tick landing fade = ~0.15s at 120 ticks/s)
              b(CAVE_B + 56, RET1 + 4)]
     for i, v in enumerate(caveB): struct.pack_into('<I', d, CAVE_B + 4 * i, v)
     struct.pack_into('<I', d, BUILDER_CBZ, NOP)
