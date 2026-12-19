@@ -52,3 +52,7 @@ The shader values are sentinel constants in the TAA / indirect-history shaders t
 
 ## v3.0.4 (versionCode 22)
 `patch_fps.py` and `patch_menu.py` now carry site tables for both v3.0.3 and v3.0.4 (picked automatically from the library; any other build aborts). On v3.0.4 the 120 FPS option, the saved-FPS fix and the MIP BIAS / TAA FLOOR / INDIRECT BLEND rows (start menu and in-game) are active again. Sites were found by masked-signature search and verified by the scripts' own assertions; not tested on a device.
+
+## Jump while walking/running (GTA V style)
+Standing jump keeps the stock clip 29. A jump while moving plays a GTA V (Franklin pack) run-jump clip, `assets/jump_run.bin`, written into clip slot 57 (`P3_RUN_JUMP_CLIP`, default 57; 9 frames @30 fps like stock). `scripts/patch_jump.py` stores the real "standing" flag in a padding byte and makes the anim builder return the clip id (29 / slot), `scripts/patch_anim.py` fills the slot. `P3_RUNJUMP=0` disables both. Slot 57 was an unverified guess (a 9-frame static arm pose); if some pose looks wrong in game, try another id. Verified by disassembly of the patched v3.0.4 lib and by decoding the patched anim files; not tested on a device.
+Clip source: `tools/anim/make_gta_jump.py <male.dat> <ped.ifp> out.bin preview.png` (retargets JUMP_launch_R / JUMP_glide from ped.ifp via `gta_retarget.py`). Preview: `tools/anim/gta_jump_preview.png`.
