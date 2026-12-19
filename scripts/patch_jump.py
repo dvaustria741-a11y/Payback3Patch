@@ -9,8 +9,8 @@ Now (v3.0.4 sites, every word checked before writing):
   builder    -> cave B: returns the clip id (29 standing, RUN_CLIP moving) instead of 1; x8 kept alive by moving a scratch to w3
   caller     -> mov w10,w0 (uses the returned clip id)
 Moving + airborne only (flag byte 0, landing word still negative): cave B also forces layer weight 1.0 (the pose replaces the run cycle from
-takeoff, no 12-tick fade-in) and replaces the height-driven phase with time since takeoff: phase = min(1, ticks/32), so the whole clip
-(launch -> glide -> reach) plays over ~0.5s instead of saturating in the first tenth of a second. Standing jump and landing fade are untouched.
+takeoff, no 12-tick fade-in) and replaces the height-driven phase with time since takeoff: phase = min(1, ticks/64), so the whole clip
+(launch -> glide -> reach) plays over ~1s (real jumps last 0.6-1.0s) instead of saturating in the first tenth of a second or freezing on its last pose. Standing jump and landing fade are untouched.
 P3_JUMP_SNAP=0 keeps the old fade-in and height phase. P3_JUMP_TICKS_LOG2=N changes the duration (2**N ticks).
 Other builds (store-site signature only): old behaviour, the stock clip 29 plays while moving too.
 P3_RUNJUMP=0 disables; P3_RUN_JUMP_CLIP=<id> picks the clip slot (default 57, must match patch_anim).
@@ -34,7 +34,7 @@ BUILDER = {0x362b2c: (0x529A5208, 0x529A5203), 0x362b30: (0x72A81468, 0x72A81463
 RET1 = 0x362b5c
 CALLER = 0x126c5c
 CBZ_W9 = 0x340006A9; NOP = 0xD503201F
-PHASE_FBITS = int(os.environ.get('P3_JUMP_TICKS_LOG2', '5'))   # moving jump plays over 2**N ticks (1/60 s) from takeoff, default 32
+PHASE_FBITS = int(os.environ.get('P3_JUMP_TICKS_LOG2', '6'))   # moving jump plays over 2**N ticks (1/60 s) from takeoff, default 64 (GTA V launch 20 + glide 44)
 
 
 def b(frm, to):
