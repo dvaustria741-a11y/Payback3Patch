@@ -1,7 +1,8 @@
 /* Radio panel for Payback 3 v3.0.4 (libpayback3.so, arm64). Freestanding, position independent (-mcmodel=tiny).
- * Entry radio_ui_hook replaces the `bl 0x1f6d00` (HUD draw) at 0x327e28 inside the per-frame game loop 0x327ad0:
- *   input (taps) -> original HUD draw -> panel draw. Every game address below was read from the base lib (static
- *   analysis, untested in game):
+ * Entry radio_ui_hook replaces the `bl 0x325d54` (gameplay render, returns the loop-continue flag) at 0x327e2c inside the
+ *   per-frame game loop 0x327ad0: while the pause screen is not up (byte 0x2f52745 == 0; 0x1f6d00 is the PAUSE screen draw)
+ *   it reads taps, draws the panel, then runs the original 0x325d54 and returns its result. Every game address below was
+ *   read from the base lib (static analysis, untested in game):
  *   VTX 0x24ce30  push one UI vertex   (w0 colour, s0 x, s1 y, s2 u, s3 v); int16 x/y/u*32767/v*32767, 6 per quad (A,B,C,B,D,C)
  *   TEXT 0x22d6bc draw text            (w0 layer 0/1, x1 string, w2 ARGB, w3 flags, s0 x, s1 y); flags low nibble 0 left / 1 centre / 2 right, 0x10 upper-case
  *   MEAS 0x22cf0c text width           (w0 layer, x1 string, w2 flags) -> s0
@@ -17,7 +18,8 @@ typedef unsigned long u64;
 #define SPR(n) static const Spr n
 typedef struct { i32 x, y, w, h, c; } Spr;
 
-#define HUD_FN 0x1f6d00u
+#define GAME_FN 0x325d54u
+#define A_PAUSE 0x2f52745u
 #define VTX_FN 0x24ce30u
 #define TEXT_FN 0x22d6bcu
 #define MEAS_FN 0x22cf0cu
@@ -34,7 +36,7 @@ typedef struct { i32 x, y, w, h, c; } Spr;
 #define A_STREAM 0x2d70810u
 #define A_ST 0x537c3d8u          /* patch_menu bss zero page (0x537bed8) + 0x500 */
 
-#define LAYER 1
+#define LAYER 0
 #define TXT_H 26.0f              /* assumed text height in design px, used to centre text vertically */
 #define DESIGN_H 941.0f
 #define ATLAS 2048.0f
@@ -63,7 +65,7 @@ const volatile u32 cfg_swapt = 0;
    the runtime address is (runtime address of radio_ui_hook) - cfg_vaddr + address */
 const volatile u32 cfg_vaddr = 0;
 
-void radio_ui_hook(void);
+int radio_ui_hook(void);
 static u64 libbase(void) { return (u64)(void*)radio_ui_hook - (u64)cfg_vaddr; }
 #define RDF(a) (*(volatile float*)(libbase() + (a)))
 #define RDI(a) (*(volatile i32*)(libbase() + (a)))
@@ -74,7 +76,7 @@ typedef void (*vtx_t)(u32, float, float, float, float);
 typedef void (*text_t)(i32, const char*, u32, i32, float, float);
 typedef float (*meas_t)(i32, const char*, u32);
 typedef void (*stop_t)(void*);
-typedef void (*hud_t)(void);
+typedef int (*game_t)(void);
 #define VTX ((vtx_t)(libbase() + VTX_FN))
 #define TEXT ((text_t)(libbase() + TEXT_FN))
 #define MEAS ((meas_t)(libbase() + MEAS_FN))
@@ -248,10 +250,11 @@ static void draw_button(const Lay* l) {
     sprite(&s_radio, vcol(255, 255, 255, 255), x + (w - 40 * k) * 0.5f, y + 8 * k, 40 * k, 33 * k, 0);
 }
 
-void __attribute__((section(".text.radio_ui_hook"))) radio_ui_hook(void) {
+int __attribute__((section(".text.radio_ui_hook"))) radio_ui_hook(void) {
     volatile State* s = ST;
+    game_t game = (game_t)(libbase() + GAME_FN);
     float W = RDF(A_RW), H = RDF(A_RH);
-    if (!(W > 200.0f && H > 200.0f)) { ((hud_t)(libbase() + HUD_FN))(); return; }
+    if (*(volatile unsigned char*)(libbase() + A_PAUSE) || !(W > 200.0f && H > 200.0f)) return game();
     Lay l;
     layout(&l, W, H);
     i32 st = RDI(A_STATE);
@@ -282,8 +285,8 @@ void __attribute__((section(".text.radio_ui_hook"))) radio_ui_hook(void) {
     }
     if (s->top > n - ROWS) s->top = n - ROWS;
     if (s->top < 0) s->top = 0;
-    ((hud_t)(libbase() + HUD_FN))();
     float a = s->anim;
     if (a > 0.0f) draw_panel(&l, ease(a), active, cur, n, s);
     else if (active) draw_button(&l);
+    return game();
 }

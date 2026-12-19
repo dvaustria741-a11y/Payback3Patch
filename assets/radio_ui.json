@@ -1,8 +1,8 @@
 {
- "size": 6352,
- "cfg_swapv": 6340,
- "cfg_swapt": 6344,
- "cfg_vaddr": 6336,
- "sha1": "bc2242e31af4f437d7b790391abc4386791672f6",
+ "size": 6320,
+ "cfg_swapv": 6308,
+ "cfg_swapt": 6312,
+ "cfg_vaddr": 6304,
+ "sha1": "54419d8fecdfd892e62f794c7aeabac8a8ca0a3c",
  "sprites_h": "7a0f62e2f19cf6fb3038a66edaa6fa1db97d7f44"
 }

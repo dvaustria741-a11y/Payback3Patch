@@ -3,9 +3,10 @@
 
 What it does (v3.0.4 only, runs after patch_menu.py; independent of patch_radio.py):
   * Appends tools/radio_ui/radio_ui.c (committed build: assets/radio_ui.bin) to the menu cave (phdr #8, R+X PT_LOAD at CAVE).
-  * Replaces the `bl 0x1f6d00` (HUD draw) at 0x327e28 in the per-frame game loop 0x327ad0 with a call to the blob:
-    taps are read first (and consumed when they hit the panel), then the original HUD draw runs, then the panel is drawn
-    on top of it with the sprites patch_radio_atlas.py put in the UI atlas.
+  * Replaces the `bl 0x325d54` (gameplay render; its result is the loop-continue flag) at 0x327e2c in the per-frame game loop
+    0x327ad0 with a call to the blob. Unless the pause screen is up (byte 0x2f52745; 0x1f6d00 is the pause screen draw), the
+    blob reads taps (consumed when they hit the panel), draws the open button / panel with the sprites patch_radio_atlas.py
+    put in the UI atlas, then runs the original 0x325d54 and returns its result.
   * The panel state lives in the zero page patch_menu.py added after .bss (BSS_OLD_END + 0x500, 20 bytes).
   * The panel picks a song with the same route as patch_radio.py (current station's track = chosen song, elapsed = 0,
     stop stream). Colour byte order switches: P3_RADIO_SWAPV=1 / P3_RADIO_SWAPT=1 (vertex colours / text colours).
@@ -22,7 +23,7 @@ LIB = M.LIB
 PHDR_NOTE = M.PHDR_NOTE
 PHDR_LOAD3 = 0x40 + 3 * 0x38
 CAVE, BSS_OLD_END = 0x5380000, 0x537bed8
-HUD_SITE, HUD_FN = 0x327e28, 0x1f6d00
+GAME_SITE, GAME_FN = 0x327e2c, 0x325d54
 ST_OFF, ST_SIZE = 0x500, 0x20                 # radio_ui state inside patch_menu's zero page (patch_radio uses +0x400..+0x410)
 CAVE_LIMIT = 0x3000 + 0x2000 + 0x4000
 
@@ -48,13 +49,13 @@ def load_blob():
     return bytearray(blob), meta
 
 
-GUARDS = {0x1f6d00: 0xD10703FF, 0x24ce30: 0x6DBC2BEB, 0x22d6bc: 0x6DB63BEF, 0x22cf0c: 0xFC1A0FE8, 0x1baf44: 0xA9BE7BFD,
-          0x1c35a4: 0xA9BE7BFD, 0x327e28: 0x97FB3BB6}
+GUARDS = {0x325d54: 0x6DB733ED, 0x24ce30: 0x6DBC2BEB, 0x22d6bc: 0x6DB63BEF, 0x22cf0c: 0xFC1A0FE8, 0x1baf44: 0xA9BE7BFD,
+          0x1c35a4: 0xA9BE7BFD, 0x327e2c: 0x97FFF7CA}
 
 
 def patch_so(data):
     d = bytearray(data)
-    if not (len(d) > 0x400000 and all(w(d, a) == v for a, v in GUARDS.items()) and w(d, HUD_SITE) == bl_(HUD_SITE, HUD_FN)):
+    if not (len(d) > 0x400000 and all(w(d, a) == v for a, v in GUARDS.items()) and w(d, GAME_SITE) == bl_(GAME_SITE, GAME_FN)):
         print('patch_radio_ui: lib is not v3.0.4, skipped'); return bytes(d)
     nt = struct.unpack_from('<IIQQQQQQ', d, PHDR_NOTE)
     if nt[0] == 4:
@@ -73,7 +74,7 @@ def patch_so(data):
     struct.pack_into('<I', blob, meta['cfg_swapt'], 1 if os.environ.get('P3_RADIO_SWAPT') == '1' else 0)
     d += blob
     struct.pack_into('<QQ', d, PHDR_NOTE + 32, filesz + len(blob), filesz + len(blob))
-    put(d, HUD_SITE, bl_(HUD_SITE, base))
+    put(d, GAME_SITE, bl_(GAME_SITE, base))
     return bytes(d)
 
 
@@ -84,7 +85,7 @@ def patch_apk(apk):
             data = zi.read(info.filename)
             if info.filename == LIB:
                 new = patch_so(data)
-                if new != data: print('patched', LIB, 'radio panel (hook at 0x327e28)')
+                if new != data: print('patched', LIB, 'radio panel (hook at 0x327e2c)')
                 data = new
             zo.writestr(info, data, compress_type=info.compress_type)
     os.replace(out, apk)
