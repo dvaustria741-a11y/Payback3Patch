@@ -47,20 +47,26 @@ else
   java -jar "$APKTOOL_JAR" b -o "$WORK/stage/base.apk" "$WORK/decoded"
 fi
 
-# Shader patch (REMOVE GRAIN). Makes the per-frame noise in Shaders.pack switchable by one constant; apksigner re-signs below.
+# Shader patch (sharper final image). Edits Shaders.pack inside base.apk; apksigner re-signs below.
 python3 "$ROOT/scripts/patch_shaders.py" "$WORK/stage/base.apk"
 
 # Custom male player-character animations (from the AdarshMPro mod). P3_ANIM=0 disables.
 python3 "$ROOT/scripts/patch_anim.py" "$WORK/stage/base.apk"
 
+# Radio panel sprites added to the UI atlas (FE.amct, free area only). P3_RADIO_ATLAS=0 disables.
+python3 "$ROOT/scripts/patch_radio_atlas.py" "$WORK/stage/base.apk"
+
 # Play the jump clip while walking/running too (the game only plays it when standing still). P3_RUNJUMP=0 disables.
 python3 "$ROOT/scripts/patch_jump.py" "$WORK/stage/split_config.arm64_v8a.apk"
+
+# Native patch (sharper textures): global negative mip LOD bias in the arm64 split. P3_MIP_BIAS=0 disables.
+if [ "${P3_RUNTIME:-1}" = "0" ]; then python3 "$ROOT/scripts/patch_native.py" "$WORK/stage/split_config.arm64_v8a.apk"; fi
 
 # FPS patch: adds a 120 option to Target FPS (only offered on ~120 Hz displays). P3_FPS120=0 disables.
 python3 "$ROOT/scripts/patch_fps.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
-# REMOVE GRAIN row in Options > Graphics (Off / On, saved in P3Patch.ini, applies after a restart). P3_RUNTIME=0 disables
-# the row (then the shaders are baked with grain removed; P3_REMOVE_GRAIN=0 leaves them untouched).
+# Adjustable rows in Options > Graphics (MIP BIAS / TAA FLOOR / INDIRECT BLEND). P3_RUNTIME=0 disables
+# (then the old workflow inputs bake the values in at build time).
 python3 "$ROOT/scripts/patch_menu.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
 # Radio song picker core (v3.0.4 only; appends to the patch_menu cave, so it must run after patch_menu.py). P3_RADIO=0 disables.
