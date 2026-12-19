@@ -21,7 +21,7 @@ CLIPS = 59
 JUMP = os.environ.get('P3_JUMP', '0') == '1'   # clip 29 = the game's jump clip; replaced by assets/jump29.bin
 CUSTOM = [int(x) for x in os.environ.get('P3_ANIM_FEMALE_CLIPS', '1,2,3,4,6,29' if JUMP else '1,2,3,4,6').split(',') if x.strip()]
 RUNJUMP = os.environ.get('P3_RUNJUMP', '1') != '0'
-RUN_CLIP = int(os.environ.get('P3_RUN_JUMP_CLIP', '57'))   # slot that holds the GTA V style moving-jump clip (patch_jump.py picks it)
+RUN_CLIP = int(os.environ.get('P3_RUN_JUMP_CLIP', '10'))   # slot that holds the GTA V style moving-jump clip (patch_jump.py picks it). NOT 56-58: those are the per-weapon-state clips (57 = assault rifle fire layer), overwriting them glitched shooting
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 def unpack(raw):
@@ -70,8 +70,10 @@ def main(apk):
         print('patch_anim: custom jump (clip 29) applied')
     if RUNJUMP and not JUMP:
         run = open(os.path.join(HERE, '..', 'assets', 'jump_run.bin'), 'rb').read()
+        assert RUN_CLIP not in range(56, 59) and RUN_CLIP != 29, 'slot %d is used by weapon/jump logic' % RUN_CLIP
         o, sz, f, r = cm[RUN_CLIP]
-        assert len(run) == sz and struct.unpack('<HH', run[:4]) == (f, r), 'run-jump clip timing differs from clip %d' % RUN_CLIP
+        nf = struct.unpack('<H', run[:2])[0]
+        assert len(run) == 4 + 396 * nf, 'run-jump clip is malformed'   # slot may hold a different frame count: the file stores per-clip sizes
         mod = mod[:o] + run + mod[o + sz:]
         cm = clips(mod)
         if RUN_CLIP not in CUSTOM: CUSTOM.append(RUN_CLIP)

@@ -14,7 +14,7 @@ plays over ~1s, about the length of a real jump (0.6-1.0s). On touchdown the pha
 Standing jump is untouched.
 P3_JUMP_SNAP=0 keeps the old fade-in and height phase. P3_JUMP_TICKS_LOG2=N changes the duration (2**N ticks).
 Other builds (store-site signature only): old behaviour, the stock clip 29 plays while moving too.
-P3_RUNJUMP=0 disables; P3_RUN_JUMP_CLIP=<id> picks the clip slot (default 57, must match patch_anim).
+P3_RUNJUMP=0 disables; P3_RUN_JUMP_CLIP=<id> picks the clip slot (default 10, must match patch_anim; never 56-58 = weapon clips).
 """
 import os, struct, sys, zipfile
 
@@ -25,7 +25,7 @@ CSET_W8_LT = 0x1A9FA7E8
 STRB_W8_X21_10 = 0x390042A8
 MOV_W8_1 = 0x52800028
 SIG = struct.pack('<4I', FMOV_S1_025, FCMP_S0_S1, CSET_W8_LT, STRB_W8_X21_10)
-RUN_CLIP = int(os.environ.get('P3_RUN_JUMP_CLIP', '57'))
+RUN_CLIP = int(os.environ.get('P3_RUN_JUMP_CLIP', '10'))
 SNAP = os.environ.get('P3_JUMP_SNAP', '1') != '0'
 
 STORE = 0x362f9c
