@@ -83,6 +83,11 @@ RD_MIN, RD_MAX = 25, 100   # 25% of the 40000 far plane = 10000: the sky dome (~
 RD_DATA = 1 | (RD_MAX << 8) | (RD_MIN << 16) | (RD_MAX << 24)   # slider data: step, max, min, default (same layout as the Resolution (%) row)
 PROJ_SIG = bytes.fromhex('e923016dfd7b02a9fd83009108008a522a40201e68e8a8720101271e6020211e')   # bytes at PROJ_FN+4 (same in v3.0.3 / v3.0.4)
 PROJ_FIRST = 0xFC1D0FEA          # str d10,[sp,#-0x30]!  (displaced by the hook)
+# Object draw-distance hook: entry of the per-object batch adder (OBJ_AddToBatchInternal, v3.0.4 only; x2 = OBJECT*).
+OBJ_FIRST = 0xD10643FF           # sub sp,sp,#0x190 (displaced by the hook)
+OBJ_SIGWORDS = (0xD10643FF, 0x6D112BEB, 0x6D1223E9)           # first words of the function (checked)
+OBJ_R_MAX = 15.0                 # metres: only objects whose bounding sphere is this small are ever culled (props, trees, cars, people)
+OBJ_D0, OBJ_D100 = 150.0, 1500.0 # draw distance (m, from sphere edge) at slider 25 % and at 99 % (100 % = off)
 
 
 # ---- tiny AArch64 encoder -----------------------------------------------------------------------
@@ -122,6 +127,12 @@ def scvtf_s_w(sd, wn): return 0x1E220000 | (wn << 5) | sd
 def fmul_s(sd, sn, sm): return 0x1E200800 | (sm << 16) | (sn << 5) | sd
 def fminnm_s(sd, sn, sm): return 0x1E207800 | (sm << 16) | (sn << 5) | sd
 def fmaxnm_s(sd, sn, sm): return 0x1E206800 | (sm << 16) | (sn << 5) | sd
+def ldr_s(st, rn, off): assert off % 4 == 0; return 0xBD400000 | ((off // 4) << 10) | (rn << 5) | st
+def fadd_s(sd, sn, sm): return 0x1E202800 | (sm << 16) | (sn << 5) | sd
+def fsub_s(sd, sn, sm): return 0x1E203800 | (sm << 16) | (sn << 5) | sd
+def fmadd_s(sd, sn, sm, sa): return 0x1F000000 | (sm << 16) | (sa << 10) | (sn << 5) | sd     # sd = sa + sn*sm
+def fcmp_s(sn, sm): return 0x1E202000 | (sm << 16) | (sn << 5)
+def fcmp_zero_s(sn): return 0x1E202008 | (sn << 5)
 RET = 0xD65F03C0
 MOV_FP = 0x910003FD                                 # add x29, sp, #0
 NOP = 0xD503201F
@@ -301,6 +312,30 @@ def build():
     a.w(PROJ_FIRST)                                           # displaced first instruction
     a.b(PROJ_FN + 4)
 
+    # ======================= hook: object draw distance (OBJ_AddToBatchInternal entry, v3.0.4) =======================
+    # Slider < 100 %: objects whose bounding sphere radius is <= OBJ_R_MAX (small props, trees, cars, people; never buildings) are not
+    # added to any draw batch once their sphere edge is farther from the camera than D = D0 + (pct-25) * K metres. x2 = OBJECT*
+    # (matrix translation at +0xa8, sphere radius at +0x8c4); camera position is the vec3 global CAM. Only scratch regs (x9-x12, s16-s21).
+    if OBJ_FN:
+        a.label('h_obj')
+        a.addr(9, BSS)
+        a.w(ldr_w(10, 9, VAL_RD))
+        a.w(0x51000000 | (RD_MIN << 10) | (10 << 5) | 11); a.w(cmp_w_i(11, RD_MAX - RD_MIN)); a.bcond(2, 'ho_orig')   # pct < 25 or >= 100: off
+        a.w(ldr_s(16, 2, 0x8C4)); a.w(fcmp_zero_s(16)); a.bcond(9, 'ho_orig')            # radius <= 0 (unset): leave alone
+        a.ldr_s_lit(17, 'c_rmax'); a.w(fcmp_s(16, 17)); a.bcond(8, 'ho_orig')            # radius > max (or NaN): leave alone
+        a.addr(12, CAM)
+        a.w(ldr_s(18, 2, 0xA8)); a.w(ldr_s(19, 12, 0)); a.w(fsub_s(18, 18, 19))
+        a.w(ldr_s(19, 2, 0xAC)); a.w(ldr_s(20, 12, 4)); a.w(fsub_s(19, 19, 20))
+        a.w(ldr_s(20, 2, 0xB0)); a.w(ldr_s(21, 12, 8)); a.w(fsub_s(20, 20, 21))
+        a.w(fmul_s(18, 18, 18)); a.w(fmadd_s(18, 19, 19, 18)); a.w(fmadd_s(18, 20, 20, 18))   # s18 = dist^2
+        a.w(scvtf_s_w(19, 11)); a.ldr_s_lit(20, 'c_dk'); a.ldr_s_lit(21, 'c_d0')
+        a.w(fmadd_s(19, 19, 20, 21))                                                      # D = D0 + (pct-25)*K
+        a.w(fadd_s(19, 19, 16)); a.w(fmul_s(19, 19, 19))                                  # (D + r)^2
+        a.w(fcmp_s(18, 19)); a.bcond(13, 'ho_orig')                                       # dist^2 <= (D+r)^2 (or NaN): draw
+        a.w(RET)                                                                          # too far and small: skip (void fn, nothing pushed yet)
+        a.label('ho_orig')
+        a.w(OBJ_FIRST); a.b(OBJ_FN + 4)
+
     # ======================= hook: phrase lookup =======================
     a.label('h_phrase')
     a.w(0x51151C09)                                      # sub w9,w0,#0x547   (displaced original instruction)
@@ -325,6 +360,9 @@ def build():
     a.label('c_50000'); a.w(f32bits(50000.0))
     a.label('c_001'); a.w(f32bits(0.01))
     a.label('c_floor'); a.w(f32bits(10000.0))
+    a.label('c_rmax'); a.w(f32bits(OBJ_R_MAX))
+    a.label('c_d0'); a.w(f32bits(OBJ_D0))
+    a.label('c_dk'); a.w(f32bits((OBJ_D100 - OBJ_D0) / (RD_MAX - 1 - RD_MIN)))
     while (a.pc & 15): a.w(0)
     a.label('strtab')
     ent = [b''] * 0x40
@@ -366,7 +404,7 @@ CFG304 = dict(
     F_OPEN=0x1150e8, F_READ=0x115410, F_WRITE=0x117c3c, F_CLOSE=0x115438,
     CTOR0_SLOT=0x5ca630,
     FPS_LOAD_CALL=0x37dd2c, FPS_FN=0x180918, FPS_IDX=0x42720e0, FPS_GET=0x1808bc,
-    PROJ_FN=0x17c2c0,
+    PROJ_FN=0x17c2c0, OBJ_FN=0x1534d0, CAM=0x427e098,
 )
 CFG303 = dict(
     CAVE=CAVE, BSS_OLD_END=BSS_OLD_END, MEMSZ_OLD=0x4da8a58,
@@ -377,7 +415,7 @@ CFG303 = dict(
     F_OPEN=F_OPEN, F_READ=F_READ, F_WRITE=F_WRITE, F_CLOSE=F_CLOSE,
     CTOR0_SLOT=0x5c92d0,
     FPS_LOAD_CALL=FPS_LOAD_CALL, FPS_FN=FPS_FN, FPS_IDX=FPS_IDX, FPS_GET=FPS_GET,
-    PROJ_FN=0x17bd28,
+    PROJ_FN=0x17bd28, OBJ_FN=None, CAM=None,
 )
 
 
@@ -401,7 +439,7 @@ def use_version(d):
     raise AssertionError('unsupported libpayback3.so (not v3.0.3 / v3.0.4)')
 
 
-PARTS = int(os.environ.get('P3_MENU_PARTS', '3f'), 16)   # 1 row+table, 2 phrase hook, 4 shader hook (S sentinel), 10 save/load, 20 render distance (projection hook)
+PARTS = int(os.environ.get('P3_MENU_PARTS', '7f'), 16)   # 40 object draw distance (v3.0.4), 1 row+table, 2 phrase hook, 4 shader hook (S sentinel), 10 save/load, 20 render distance (projection hook)
 
 
 def patch_so(data):
@@ -417,6 +455,8 @@ def patch_so(data):
     assert w(d, OLD_TERM + DATA_DELTA) == 34 and w(d, OLD_TABLE + 24 + DATA_DELTA) == 35
     assert w(d, OLD_TERM + 24 + DATA_DELTA) == 1 and struct.unpack_from('<Q', d, OLD_TERM + 32 + DATA_DELTA)[0] == BACKLINK, 'back-link row changed'
     assert w(d, PROJ_FN) == PROJ_FIRST and d[PROJ_FN + 4:PROJ_FN + 4 + len(PROJ_SIG)] == PROJ_SIG, 'projection fn changed'
+    if OBJ_FN:
+        assert tuple(w(d, OBJ_FN + 4 * i) for i in range(3)) == OBJ_SIGWORDS, 'object batch fn changed'
     nt = struct.unpack_from('<IIQQQQQQ', d, PHDR_NOTE)
     assert nt[0] == 4 and nt[2] == 0x238 and nt[5] == 0xbc, 'phdr #8 is not the PT_NOTE we expect'
     words, L = build()
@@ -435,6 +475,8 @@ def patch_so(data):
         put(d, LOOKUP, b_(LOOKUP, L['h_phrase']))
     if PARTS & 0x20:
         put(d, PROJ_FN, b_(PROJ_FN, L['h_proj']))
+    if PARTS & 0x40 and OBJ_FN:
+        put(d, OBJ_FN, b_(OBJ_FN, L['h_obj']))
     if PARTS & 0x01:
         assert struct.unpack_from('<Q', d, CTOR0_FILEOFF)[0] == CTOR0_ORIG, 'init_array[0] changed'
         struct.pack_into('<Q', d, CTOR0_FILEOFF, L['h_ctor'])
