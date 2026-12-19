@@ -66,7 +66,8 @@ def game_world_R(A, q):
     for b in range(33):
         R = L.quat_mat(q[b]).T; p = A.parent[b]; Rw[b] = R if p < 0 else Rw[p] @ R
     return Rw
-def retarget_pose(A, ganims, name, tt, stand_g, stand_gta, conj=False, mirror=False, root_scale=1.0):
+FLIP_FWD = np.diag([1, -1, 1])   # GTA peds face +y, the Payback skeleton faces -y: reflect the forward axis (x/left-right stays)
+def retarget_pose(A, ganims, name, tt, stand_g, stand_gta, conj=False, mirror=False, root_scale=1.0, flip_fwd=True):
     spos, sq = stand_g; Rs = game_world_R(A, sq)
     bones = ganims[name]; Rg = gta_world(bones, tt, conj); Rs_g = stand_gta
     pos = spos.copy(); q = sq.copy(); Rw = [None] * 33; Rn = {}
@@ -74,6 +75,7 @@ def retarget_pose(A, ganims, name, tt, stand_g, stand_gta, conj=False, mirror=Fa
         p = A.parent[b]
         if b in MAP:
             g = MAP[b]; D = Rg[g] @ Rs_g[g].T
+            if flip_fwd: D = FLIP_FWD @ D @ FLIP_FWD
             if mirror: M = np.diag([-1, 1, 1]); D = M @ D @ M
             Rn[b] = D @ Rs[b]
         else:
