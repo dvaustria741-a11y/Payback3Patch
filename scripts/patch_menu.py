@@ -1,20 +1,19 @@
 #!/usr/bin/env python3
-"""Patch libpayback3.so (arm64) inside split_config.arm64_v8a.apk: adds adjustable rows to Options > Graphics.
+"""Patch libpayback3.so (arm64) inside split_config.arm64_v8a.apk: adds a REMOVE GRAIN row to Options > Graphics.
 
-New rows (type-35 cyclers like the existing ones):  MIP BIAS, TAA FLOOR, INDIRECT BLEND.
+New row (a type-35 cycler like the existing ones):  REMOVE GRAIN  (Off / On).
   * The table is built by a constructor hooked into init_array[0] (before any game code), and again lazily.
   * The Graphics page node (RELR pointer at 0x5c3090) is re-pointed to a copy of its row table built at
-    startup in an extended .bss area (old 13 rows + 3 new rows + the end row), so the original table is untouched. It lives right after .bss (p_memsz extended by one zero page, so reads past the end row are safe).
-  * Row values are u32 indices in .bss; they are saved to / loaded from P3Patch.ini (the game's own file API,
+    startup in an extended .bss area (old 13 rows + the new row + the end row), so the original table is untouched. It lives right after .bss (p_memsz extended by one zero page, so reads past the end row are safe).
+  * The row value is a u32 index in .bss; it is saved to / loaded from P3Patch.ini (the game's own file API,
     same folder as Payback.ini). Saved whenever the game saves Payback.ini (entry hook of fn 0x37c908).
-  * MIP BIAS: the sampler-creation site (mipLodBias store) reads the index and loads the float from a table.
-    Applies after a restart (samplers are made at launch).
-  * TAA FLOOR / INDIRECT BLEND: patch_shaders.py (P3_RUNTIME=1) leaves two sentinel float constants in the
-    shaders; a hook in front of both vkCreateShaderModule calls replaces them in the loaded SPIR-V with the
-    chosen value. Applies after a restart (shader modules are made at launch).
+  * Effect: patch_shaders.py leaves one sentinel float constant S in every shader that makes per-frame noise (motion-blur
+    dither, shadow noise, indirect-light noise); a hook in front of both vkCreateShaderModule calls replaces it in the
+    loaded SPIR-V with 1.0 (Off, stock noise) or 0.0 (On, all of that noise removed). Applies after a restart
+    (shader modules are made at launch).
   * Row/value labels use phrase ids 0x2000.. served by a hook on the phrase lookup (0x2fc988); supersedes
     the small "120" hook from patch_fps.py (the "120" string is in the new table too).
-All code goes in a new R+X PT_LOAD (the unused PT_NOTE header re-used, bytes appended to the file). Sites verified for v3.0.3 (versionCode 20) only.
+All code goes in a new R+X PT_LOAD (the unused PT_NOTE header re-used, bytes appended to the file). Sites verified for v3.0.3 (versionCode 20) and v3.0.4 (versionCode 22).
 Env: P3_RUNTIME (default 1, 0 = off), P3_MENU_PARTS (hex mask for bisecting a crash, default 1f).
 """
 import os, struct, sys, zipfile
@@ -29,15 +28,16 @@ CAVE_MAX = 0x3000
 PHDR_NOTE = 0x40 + 8 * 0x38
 SEG_ALIGN = 0x4000
 BSS_OLD_END = 0x537AE58          # p_vaddr 0x5d2400 + p_memsz 0x4da8a58
-# Our data lives right after the old .bss end: [flags][mip][taa][ind] (16 bytes) then the 18-row table (432 bytes):
-# header + 12 old rows + 3 new rows + end row (type 34) + back-link row (type 1 -> parent page node).
+# Our data lives right after the old .bss end: [flags][grain][-][-] (16 bytes) then the 16-row table (384 bytes):
+# header + 12 old rows + 1 new row + end row (type 34) + back-link row (type 1 -> parent page node).
 # The back-link row sits right after the end row in the original data; the menu code follows it when the page opens,
 # so it MUST be copied too (a zero row there = null parent = crash when opening Graphics).
 # .bss is extended by one page (only p_memsz of the .bss PT_LOAD changes) so the table never crosses the segment end.
+NROWS = 16                       # header + 12 old rows + REMOVE GRAIN + end row + back-link row
 BSS = BSS_OLD_END
 BSS_TABLE = BSS + 0x10
 MEMSZ_ADD = 0x1000
-assert BSS % 8 == 0 and (BSS & 0xFFF) + 0x10 + 2 * 18 * 24 + 0x300 <= 0x1000 + 0x1000
+assert BSS % 8 == 0 and (BSS & 0xFFF) + 0x10 + 2 * NROWS * 24 + 0x300 <= 0x1000 + 0x1000
 PHDR_LOAD3_MEMSZ = 0x40 + 3 * 0x38 + 0x28
 DATA_DELTA = 0x5b7650 - 0x5bb650                          # vaddr -> file offset inside .data.rel.ro
 NODE_PTR_FILEOFF = 0x5c3090 + DATA_DELTA   # RELR slot: file holds the unrelocated value
@@ -46,42 +46,33 @@ OLD_TERM = 0x5c2f38
 OLD_TABLE2 = 0x5c37f0             # the in-game (pause menu) copy of the Graphics page
 OLD_TERM2 = 0x5c3928
 NODE_PTR2_FILEOFF = 0x5c3a80 + DATA_DELTA
-BSS_TABLE2 = BSS_TABLE + 18 * 24
-FPS_OFF = 0x10 + 2 * 18 * 24                              # saved Target FPS value (u32) after both tables
+BSS_TABLE2 = BSS_TABLE + NROWS * 24
+FPS_OFF = 0x10 + 2 * NROWS * 24                              # saved Target FPS value (u32) after both tables
 FPS_LOAD_CALL = 0x37cd54         # bl 0x180638 (fps value -> list index) in the Payback.ini loader
 FPS_FN = 0x180638
 FPS_IDX = 0x4271080              # Target FPS list index (row value pointer)
 FPS_GET = 0x1805dc               # list index -> fps value
 LOOKUP = 0x2fc988
 SAVE_FN = 0x37c908
-SAMPLER_CALL = 0x2e774c          # bl 0x118b6c (sampler creation entry)
-SAMPLER_FN = 0x118b6c
 SHADER_CALLS = (0x165b0c, 0x1665bc)
 PLT_CREATE_SHADER = 0x5b2d40
 F_OPEN, F_READ, F_WRITE, F_CLOSE = 0x114de8, 0x115110, 0x11793c, 0x115138
-MIP_SITES = [0x163480, 0x1642f4]
-MIP_SITE_WORD = 0x29000000 | (0x3A << 15) | (31 << 10) | (31 << 5) | 11   # stp w11, wzr, [sp,#0xe8]
 
-SENT_TAA = 0x7F8AB001            # NaN-pattern sentinels written by patch_shaders.py (P3_RUNTIME=1)
-SENT_IND = 0x7F8AB002
+SENT_GRAIN = 0x7F8AB001          # NaN-pattern sentinel float written by patch_shaders.py (P3_RUNTIME=1)
 CTOR0_ORIG = 0x5adcd4             # first init_array entry (RELR slot at 0x5c92d0)
 CTOR0_FILEOFF = 0x5c92d0 + (0x5b7650 - 0x5bb650)
-MAGIC = 0x50335031               # "P3P1"
+MAGIC = 0x50335032               # "P3P2" (layout: magic, grain, fps = 12 bytes; the old 20-byte P3P1 file is ignored once)
 
-# option tables: (strings, floats)
-MIP = ['Off', '-0.25', '-0.5', '-0.75', '-1.0']
-MIP_F = [0.0, -0.25, -0.5, -0.75, -1.0]
-TAA = ['0.1 (soft)', '0.2', '0.3', '0.4', '0.5', '0.6', '0.7 (sharp)']
-TAA_F = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7]
-IND = ['0.01 (smooth)', '0.02', '0.04', '0.08 (original)']
-IND_F = [0.01, 0.02, 0.04, 0.08]
-DEF_MIP, DEF_TAA, DEF_IND = 0, 0, 1
+# option table: (strings, shader constant S: 1.0 = stock noise, 0.0 = no noise)
+GRAIN = ['Off', 'On']
+GRAIN_S = [1.0, 0.0]
+DEF_GRAIN = 0
 
 ID_120 = 0x2000
-ID_ROW = {'mip': 0x2001, 'taa': 0x2002, 'ind': 0x2003}
-ID_OPT = {'mip': 0x2010, 'taa': 0x2020, 'ind': 0x2030}
-ROW_NAMES = {'mip': 'MIP BIAS', 'taa': 'TAA FLOOR', 'ind': 'INDIRECT BLEND'}
-VAL_OFF = {'mip': 4, 'taa': 8, 'ind': 12}
+ID_ROW = 0x2001
+ID_OPT = 0x2010
+ROW_NAME = 'REMOVE GRAIN'
+VAL_GRAIN = 4                    # offset of the row value (u32 index) in the data header
 
 
 # ---- tiny AArch64 encoder -----------------------------------------------------------------------
@@ -159,7 +150,7 @@ class Asm:
 def f32bits(x): return struct.unpack('<I', struct.pack('<f', x))[0]
 
 
-def build(site, bias_default_ok=True):
+def build():
     """Returns (cave_bytes_dict, patches) as list of (vaddr, bytes) writes to the .so file image."""
     a = Asm(CAVE)
     # ======================= ensure_loaded =======================
@@ -169,22 +160,18 @@ def build(site, bias_default_ok=True):
     a.addr(19, BSS)
     a.w(ldr_w(8, 19, 0)); a.ref(tbnz_w(8, 0, 'ens_done'))            # bit0 = loaded
     a.w(add_w_i(8, 8, 1)); a.w(str_w(8, 19, 0))
-    a.w(movz_w(8, DEF_MIP)); a.w(str_w(8, 19, VAL_OFF['mip']))
-    a.w(movz_w(8, DEF_TAA)); a.w(str_w(8, 19, VAL_OFF['taa']))
-    a.w(movz_w(8, DEF_IND)); a.w(str_w(8, 19, VAL_OFF['ind']))
+    a.w(movz_w(8, DEF_GRAIN)); a.w(str_w(8, 19, VAL_GRAIN))
     a.bl('build_table')
-    # read P3Patch.ini into a 16-byte stack buffer at sp+0x30
+    # read P3Patch.ini (12 bytes: magic, grain, fps) into a stack buffer at sp+0x30
     a.adr(0, 'fname'); a.w(movz_w(1, 2)); a.bl(F_OPEN); a.cbz(0, 'ens_done')
     a.w(mov_x(20, 0))
-    a.w(add_x_i(1, 31, 0x30)); a.w(movz_w(2, 20)); a.bl(F_READ)
+    a.w(add_x_i(1, 31, 0x30)); a.w(movz_w(2, 12)); a.bl(F_READ)
     a.w(cmp_w_i(0, 1)); a.bcond(1, 'ens_close')
     a.w(ldr_w(8, 31, 0x30)); a.w(movz_w(9, MAGIC & 0xFFFF)); a.w(movk_w(9, MAGIC >> 16, 16))
     a.w(cmp_w(8, 9)); a.bcond(1, 'ens_close')
-    for name, n in (('mip', len(MIP)), ('taa', len(TAA)), ('ind', len(IND))):
-        off = VAL_OFF[name]
-        a.w(ldr_w(8, 31, 0x30 + off)); a.w(cmp_w_i(8, n)); a.bcond(2, 'skip_' + name)   # b.hs
-        a.w(str_w(8, 19, off)); a.label('skip_' + name)
-    a.w(ldr_w(8, 31, 0x40)); a.w(str_w(8, 19, FPS_OFF))
+    a.w(ldr_w(8, 31, 0x30 + VAL_GRAIN)); a.w(cmp_w_i(8, len(GRAIN))); a.bcond(2, 'skip_grain')   # b.hs
+    a.w(str_w(8, 19, VAL_GRAIN)); a.label('skip_grain')
+    a.w(ldr_w(8, 31, 0x38)); a.w(str_w(8, 19, FPS_OFF))
     a.label('ens_close'); a.w(mov_x(0, 20)); a.bl(F_CLOSE)
     a.label('ens_done')
     a.w(ldp_off(19, 20, 31, 0x10)); a.w(ldp_off(21, 22, 31, 0x20)); a.w(ldp_post(29, 30, 31, 0x50)); a.w(RET)
@@ -198,15 +185,13 @@ def build(site, bias_default_ok=True):
         a.addr(12, src); a.addr(13, dst)
         a.w(movz_w(8, 39))                       # header + 12 rows = 312 bytes = 39 qwords
         a.label('cp' + sfx); a.w(ldr_x_post(9, 12, 8)); a.w(str_x_post(9, 13, 8)); a.w(subs_w_i(8, 8, 1)); a.bcond(1, 'cp' + sfx)
-        for k, name in enumerate(('mip', 'taa', 'ind')):
-            o = 24 * k
-            a.w(movz_w(8, 35)); a.w(str_w(8, 13, o))
-            a.w(movz_w(8, ID_ROW[name])); a.w(str_w(8, 13, o + 4))
-            a.adr(8, 'opt_' + name); a.w(str_x(8, 13, o + 8))
-            a.w(add_x_i(8, 11, VAL_OFF[name])); a.w(str_x(8, 13, o + 16))
+        a.w(movz_w(8, 35)); a.w(str_w(8, 13, 0))                   # the new row: type 35 cycler
+        a.w(movz_w(8, ID_ROW)); a.w(str_w(8, 13, 4))
+        a.adr(8, 'opt_grain'); a.w(str_x(8, 13, 8))
+        a.w(add_x_i(8, 11, VAL_GRAIN)); a.w(str_x(8, 13, 16))
         a.addr(9, term)
         for q in range(6):                       # end row (type 34) + the back-link row (type 1 -> parent node) that follows it
-            a.w(ldr_x(10, 9, 8 * q)); a.w(str_x(10, 13, 72 + 8 * q))
+            a.w(ldr_x(10, 9, 8 * q)); a.w(str_x(10, 13, 24 + 8 * q))
     a.label('bt_ret'); a.w(RET)
 
     # ======================= init_array constructor: build the table before anything runs =======================
@@ -226,11 +211,10 @@ def build(site, bias_default_ok=True):
     a.w(ldr_w(0, 19, FPS_OFF)); a.w(ldr_w(8, 19, 0)); a.ref(tbnz_w(8, 2, 'sv_live'))     # bit2 = game's load already applied
     a.b('sv_fps')
     a.label('sv_live'); a.addr(8, FPS_IDX); a.w(ldr_w(0, 8, 0)); a.bl(FPS_GET)
-    a.label('sv_fps'); a.w(str_w(0, 31, 0x30)); a.w(str_w(0, 19, FPS_OFF))
-    for name in ('mip', 'taa', 'ind'):
-        a.w(ldr_w(8, 19, VAL_OFF[name])); a.w(str_w(8, 31, 0x20 + VAL_OFF[name]))
+    a.label('sv_fps'); a.w(str_w(0, 31, 0x28)); a.w(str_w(0, 19, FPS_OFF))
+    a.w(ldr_w(8, 19, VAL_GRAIN)); a.w(str_w(8, 31, 0x20 + VAL_GRAIN))
     a.adr(0, 'fname'); a.w(movz_w(1, 3)); a.bl(F_OPEN); a.cbz(0, 'sv_done')
-    a.w(mov_x(20, 0)); a.w(add_x_i(1, 31, 0x20)); a.w(movz_w(2, 20)); a.bl(F_WRITE)
+    a.w(mov_x(20, 0)); a.w(add_x_i(1, 31, 0x20)); a.w(movz_w(2, 12)); a.bl(F_WRITE)
     a.w(mov_x(0, 20)); a.bl(F_CLOSE)
     a.label('sv_done'); a.w(ldp_off(19, 20, 31, 0x10)); a.w(ldp_post(29, 30, 31, 0x40)); a.w(RET)
 
@@ -253,15 +237,6 @@ def build(site, bias_default_ok=True):
     a.w(ldr_w(0, 31, 0x10)); a.cbz_w(9, 'hf_done'); a.w(0x2A0003E0 | (9 << 16))                                 # mov w0,w9
     a.label('hf_done'); a.w(ldp_post(29, 30, 31, 0x20)); a.b(FPS_FN)
 
-    # ======================= hook: before sampler creation =======================
-    a.label('h_samp')
-    a.w(stp_pre(29, 30, 31, -0x50))
-    a.w(stp_off(0, 1, 31, 0x10)); a.w(stp_off(2, 3, 31, 0x20)); a.w(stp_off(4, 5, 31, 0x30)); a.w(stp_off(6, 7, 31, 0x40))
-    a.bl('ensure')
-    a.w(ldp_off(0, 1, 31, 0x10)); a.w(ldp_off(2, 3, 31, 0x20)); a.w(ldp_off(4, 5, 31, 0x30)); a.w(ldp_off(6, 7, 31, 0x40))
-    a.w(ldp_post(29, 30, 31, 0x50))
-    a.b(SAMPLER_FN)
-
     # ======================= hook: before vkCreateShaderModule =======================
     a.label('h_shader')
     a.w(stp_pre(29, 30, 31, -0x50)); a.w(MOV_FP)
@@ -271,14 +246,11 @@ def build(site, bias_default_ok=True):
     a.w(ldr_x(9, 1, 0x20)); a.w(ldr_x(10, 1, 0x18)); a.w(lsr_x(10, 10, 2))
     a.cbz(9, 'hs_done'); a.cbz(10, 'hs_done')
     a.addr(11, BSS)
-    a.w(ldr_w(12, 11, VAL_OFF['taa'])); a.adr(13, 'tab_taa'); a.w(ldr_w_reg_lsl2(12, 13, 12))
-    a.w(ldr_w(14, 11, VAL_OFF['ind'])); a.adr(13, 'tab_ind'); a.w(ldr_w_reg_lsl2(13, 13, 14))
-    a.w(movz_w(14, SENT_TAA & 0xFFFF)); a.w(movk_w(14, SENT_TAA >> 16, 16))
-    a.w(movz_w(15, SENT_IND & 0xFFFF)); a.w(movk_w(15, SENT_IND >> 16, 16))
+    a.w(ldr_w(12, 11, VAL_GRAIN)); a.adr(13, 'tab_grain'); a.w(ldr_w_reg_lsl2(12, 13, 12))   # w12 = S for the chosen index
+    a.w(movz_w(14, SENT_GRAIN & 0xFFFF)); a.w(movk_w(14, SENT_GRAIN >> 16, 16))
     a.label('hs_loop')
     a.w(ldr_w_post(16, 9, 4))
-    a.w(cmp_w(16, 14)); a.bcond(1, 'hs_n1'); a.w(stur_w(12, 9, -4)); a.b('hs_next')
-    a.label('hs_n1'); a.w(cmp_w(16, 15)); a.bcond(1, 'hs_next'); a.w(stur_w(13, 9, -4))
+    a.w(cmp_w(16, 14)); a.bcond(1, 'hs_next'); a.w(stur_w(12, 9, -4))
     a.label('hs_next'); a.w(subs_x_i(10, 10, 1)); a.bcond(1, 'hs_loop')
     a.label('hs_done')
     a.w(ldp_off(0, 1, 31, 0x10)); a.w(ldp_off(2, 3, 31, 0x20)); a.w(ldp_post(29, 30, 31, 0x50))
@@ -292,37 +264,24 @@ def build(site, bias_default_ok=True):
     a.adr(0, 'strtab'); a.w(add_x_lsl(0, 0, 10, 4)); a.w(RET)
     a.label('ph_orig'); a.b(LOOKUP + 4)
 
-    # ======================= hook: mipLodBias store =======================
-    a.label('h_mip')
-    a.w(str_x_pre(9, 31, -16))
-    a.adrp(10, BSS); a.w(ldr_w(10, 10, (BSS & 0xFFF) + VAL_OFF['mip']))
-    a.adr(9, 'tab_mip'); a.w(ldr_w_reg_lsl2(10, 9, 10))
-    a.w(ldr_x_post(9, 31, 16))
-    a.w(0x29000000 | (0x3A << 15) | (10 << 10) | (31 << 5) | 11)     # stp w11, w10, [sp,#0xe8]
-    a.b(site + 4)
-
     # ---- data (16-aligned) ----
     while (a.pc & 15): a.w(0)
     a.label('fname')
     fn = b'P3Patch.ini\0'; fn += b'\0' * (-len(fn) % 4)
     for i in range(0, len(fn), 4): a.w(struct.unpack_from('<I', fn, i)[0])
     while (a.pc & 15): a.w(0)
-    for name, fl in (('mip', MIP_F), ('taa', TAA_F), ('ind', IND_F)):
-        a.label('tab_' + name)
-        for v in fl: a.w(f32bits(v))
-        while (a.pc & 15): a.w(0)
-    for name, opts in (('mip', MIP), ('taa', TAA), ('ind', IND)):
-        a.label('opt_' + name)
-        for k in range(len(opts)): a.w(ID_OPT[name] + k)
-        a.w(0xFFFFFFFF)
-        while (a.pc & 15): a.w(0)
+    a.label('tab_grain')
+    for v in GRAIN_S: a.w(f32bits(v))
+    while (a.pc & 15): a.w(0)
+    a.label('opt_grain')
+    for k in range(len(GRAIN)): a.w(ID_OPT + k)
+    a.w(0xFFFFFFFF)
+    while (a.pc & 15): a.w(0)
     a.label('strtab')
     ent = [b''] * 0x40
     ent[0] = b'120'
-    for name in ('mip', 'taa', 'ind'):
-        ent[ID_ROW[name] - 0x2000] = ROW_NAMES[name].encode()
-    for name, opts in (('mip', MIP), ('taa', TAA), ('ind', IND)):
-        for k, s in enumerate(opts): ent[ID_OPT[name] - 0x2000 + k] = s.encode()
+    ent[ID_ROW - 0x2000] = ROW_NAME.encode()
+    for k, s in enumerate(GRAIN): ent[ID_OPT - 0x2000 + k] = s.encode()
     blob = b''
     for s in ent:
         assert len(s) <= 15, s
@@ -352,20 +311,20 @@ CFG304 = dict(
     CAVE=0x5380000, BSS_OLD_END=0x537bed8, MEMSZ_OLD=0x4da86d8,
     OLD_TABLE=0x5c4160, OLD_TERM=0x5c4298, OLD_TABLE2=0x5c4b50, OLD_TERM2=0x5c4c88,
     NODE_PTR_VADDR=0x5c43f0, NODE_PTR2_VADDR=0x5c4de0, BACKLINK=0x5c43b8,
-    LOOKUP=0x2fdbc4, SAVE_FN=0x37d8e0, SAMPLER_CALL=0x2e8988, SAMPLER_FN=0x118e6c,
+    LOOKUP=0x2fdbc4, SAVE_FN=0x37d8e0,
     SHADER_CALLS=(0x165f24, 0x1669d4), PLT_CREATE_SHADER=0x5b40a0,
     F_OPEN=0x1150e8, F_READ=0x115410, F_WRITE=0x117c3c, F_CLOSE=0x115438,
-    MIP_SITES=[0x164734], CTOR0_SLOT=0x5ca630,
+    CTOR0_SLOT=0x5ca630,
     FPS_LOAD_CALL=0x37dd2c, FPS_FN=0x180918, FPS_IDX=0x42720e0, FPS_GET=0x1808bc,
 )
 CFG303 = dict(
     CAVE=CAVE, BSS_OLD_END=BSS_OLD_END, MEMSZ_OLD=0x4da8a58,
     OLD_TABLE=OLD_TABLE, OLD_TERM=OLD_TERM, OLD_TABLE2=OLD_TABLE2, OLD_TERM2=OLD_TERM2,
     NODE_PTR_VADDR=0x5c3090, NODE_PTR2_VADDR=0x5c3a80, BACKLINK=0x5c3058,
-    LOOKUP=LOOKUP, SAVE_FN=SAVE_FN, SAMPLER_CALL=SAMPLER_CALL, SAMPLER_FN=SAMPLER_FN,
+    LOOKUP=LOOKUP, SAVE_FN=SAVE_FN,
     SHADER_CALLS=SHADER_CALLS, PLT_CREATE_SHADER=PLT_CREATE_SHADER,
     F_OPEN=F_OPEN, F_READ=F_READ, F_WRITE=F_WRITE, F_CLOSE=F_CLOSE,
-    MIP_SITES=MIP_SITES, CTOR0_SLOT=0x5c92d0,
+    CTOR0_SLOT=0x5c92d0,
     FPS_LOAD_CALL=FPS_LOAD_CALL, FPS_FN=FPS_FN, FPS_IDX=FPS_IDX, FPS_GET=FPS_GET,
 )
 
@@ -379,27 +338,24 @@ def use_version(d):
             g.update(cfg)
             g['BSS'] = cfg['BSS_OLD_END']
             g['BSS_TABLE'] = g['BSS'] + 0x10
-            g['BSS_TABLE2'] = g['BSS_TABLE'] + 18 * 24
+            g['BSS_TABLE2'] = g['BSS_TABLE'] + NROWS * 24
             g['NODE_PTR_FILEOFF'] = cfg['NODE_PTR_VADDR'] + DATA_DELTA
             g['NODE_PTR2_FILEOFF'] = cfg['NODE_PTR2_VADDR'] + DATA_DELTA
             g['CTOR0_FILEOFF'] = cfg['CTOR0_SLOT'] + DATA_DELTA
             g['CTOR0_ORIG'] = struct.unpack_from('<Q', d, g['CTOR0_FILEOFF'])[0]
-            assert g['BSS'] % 8 == 0 and (g['BSS'] & 0xFFF) + 0x10 + 2 * 18 * 24 + 0x300 <= 0x2000
+            assert g['BSS'] % 8 == 0 and (g['BSS'] & 0xFFF) + 0x10 + 2 * NROWS * 24 + 0x300 <= 0x2000
             assert g['CAVE'] > g['BSS'] + 0x1000 and g['CAVE'] % SEG_ALIGN == 0
             return
     raise AssertionError('unsupported libpayback3.so (not v3.0.3 / v3.0.4)')
 
 
-PARTS = int(os.environ.get('P3_MENU_PARTS', '1f'), 16)   # 1 rows+table, 2 phrase hook, 4 shader hook, 8 mip hook, 10 save/load + sampler-ensure
+PARTS = int(os.environ.get('P3_MENU_PARTS', '1f'), 16)   # 1 row+table, 2 phrase hook, 4 shader hook (S sentinel), 10 save/load
 
 
 def patch_so(data):
     d = bytearray(data)
     use_version(d)
-    site = next((s for s in MIP_SITES if w(d, s) == MIP_SITE_WORD), None)
-    assert site is not None, 'mipLodBias site not found (wrong game version?)'
     assert w(d, SAVE_FN) == 0xA9BC7BFD, 'save fn prologue changed'          # stp x29,x30,[sp,#-0x40]!
-    assert w(d, SAMPLER_CALL) == bl_(SAMPLER_CALL, SAMPLER_FN), 'sampler call changed'
     for c in SHADER_CALLS:
         assert w(d, c) == bl_(c, PLT_CREATE_SHADER), 'shader call changed at %x' % c
     assert struct.unpack_from('<Q', d, NODE_PTR_FILEOFF)[0] == OLD_TABLE, 'page node pointer changed'
@@ -410,7 +366,7 @@ def patch_so(data):
     assert w(d, OLD_TERM + 24 + DATA_DELTA) == 1 and struct.unpack_from('<Q', d, OLD_TERM + 32 + DATA_DELTA)[0] == BACKLINK, 'back-link row changed'
     nt = struct.unpack_from('<IIQQQQQQ', d, PHDR_NOTE)
     assert nt[0] == 4 and nt[2] == 0x238 and nt[5] == 0xbc, 'phdr #8 is not the PT_NOTE we expect'
-    words, L = build(site)
+    words, L = build()
     code = struct.pack('<%dI' % len(words), *words)
     assert len(code) <= CAVE_MAX
     off = (len(d) + SEG_ALIGN - 1) & ~(SEG_ALIGN - 1)
@@ -419,14 +375,11 @@ def patch_so(data):
     struct.pack_into('<IIQQQQQQ', d, PHDR_NOTE, 1, 5, off, CAVE, CAVE, len(code), len(code), SEG_ALIGN)   # PT_LOAD, R+X
     if PARTS & 0x10:
         put(d, SAVE_FN, b_(SAVE_FN, L['h_save']))
-        put(d, SAMPLER_CALL, bl_(SAMPLER_CALL, L['h_samp']))
         put(d, FPS_LOAD_CALL, bl_(FPS_LOAD_CALL, L['h_fps']))
     if PARTS & 0x04:
         for c in SHADER_CALLS: put(d, c, bl_(c, L['h_shader']))
     if PARTS & 0x02:
         put(d, LOOKUP, b_(LOOKUP, L['h_phrase']))
-    if PARTS & 0x08:
-        put(d, site, b_(site, L['h_mip']))
     if PARTS & 0x01:
         assert struct.unpack_from('<Q', d, CTOR0_FILEOFF)[0] == CTOR0_ORIG, 'init_array[0] changed'
         struct.pack_into('<Q', d, CTOR0_FILEOFF, L['h_ctor'])
@@ -445,7 +398,7 @@ def patch_apk(apk):
             data = zi.read(info.filename)
             if info.filename == LIB:
                 data = patch_so(data)
-                print('patched', LIB, 'Graphics rows: MIP BIAS / TAA FLOOR / INDIRECT BLEND')
+                print('patched', LIB, 'Graphics row: REMOVE GRAIN')
             zo.writestr(info, data, compress_type=info.compress_type)
     os.replace(out, apk)
 

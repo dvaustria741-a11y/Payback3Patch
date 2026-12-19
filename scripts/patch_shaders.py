@@ -1,19 +1,33 @@
 #!/usr/bin/env python3
-"""Patch Payback 3 shader pack (assets/Shaders_SPIRV/Shaders.pack), in place.
+"""Patch Payback 3 shader pack (assets/Shaders_SPIRV/Shaders.pack), in place: REMOVE GRAIN.
 
 Pack = 13-byte LZMA-alone header + raw LZMA1 stream. Decompressed: 'PBSL', ver, count,
 then count x (nameOff, off, size) u32 triples; each blob is a SPIR-V module.
-Patches keep every module the same size, so table offsets stay valid.
+
+The game's grain comes from three per-frame random sources, all patched here so one float constant S
+switches them off:
+  * Tonemap*: stochastic motion-blur dither   (noise - 0.5) * motion         -> (noise - 0.5) * motion * S
+  * Light_Directional*: ShadowNoise() (PCG hash) and the screen-space contact-shadow jitter
+  * IndirectPass_comp*: the blue-noise texel that seeds the indirect-light rays and the 8-bit dither
+Each noise value x becomes  x*S + C*(1-S)  (C = a fixed mid value): S = 1.0 is bit-exact the original shader, S = 0.0 is
+a constant, i.e. no noise at all. No extra texture reads, a few ALU ops per pixel.
+
+S is an OpConstant. With P3_RUNTIME=1 (default) it holds the sentinel SENT_GRAIN, which the game's native hook
+(scripts/patch_menu.py, in front of vkCreateShaderModule) replaces with 1.0 / 0.0 according to Options > Graphics >
+REMOVE GRAIN. With P3_RUNTIME=0 it is baked in (P3_REMOVE_GRAIN, default 1 = grain removed, 0 = shaders untouched).
 """
 import lzma, os, struct, sys
 
-# P3_RUNTIME=1 (default): the TAA floor and indirect-blend constants are NaN-pattern sentinels that the game's
-# native hook (scripts/patch_menu.py) replaces in memory with the value chosen in Options > Graphics.
 RUNTIME = os.environ.get('P3_RUNTIME', '1') != '0' and (int(os.environ.get('P3_MENU_PARTS', '1f'), 16) & 4) != 0
-SENT_TAA = 0x7F8AB001
-SENT_IND = 0x7F8AB002
+SENT_GRAIN = 0x7F8AB001          # NaN-pattern float written by the shader patches, replaced at run time by patch_menu.py
+BAKED_REMOVE = os.environ.get('P3_REMOVE_GRAIN', '1') != '0'
 
+OP_FADD, OP_FSUB, OP_FMUL, OP_VTS = 129, 131, 133, 142
+
+
+def f32bits(x): return struct.unpack('<I', struct.pack('<f', x))[0]
 def words(b): return list(struct.unpack('<%dI' % (len(b)//4), b))
+
 
 def insns(w):
     i = 5
@@ -22,117 +36,100 @@ def insns(w):
         yield i, w[i] & 0xFFFF, n
         i += n
 
-def patch_taa_floor(blob):
-    """TAA_frag: weight = min(1, weight + motion.z)  ->  weight = max(that, K).
-    K = env P3_TAA_MIN (default 0.7). Higher K = sharper, less ghosting, more shimmer and grain.
-    Costs one FMax per pixel."""
-    K = float(os.environ.get('P3_TAA_MIN', '0.1'))
-    w = words(blob)
-    var_w = None; f32 = None
-    for i, op, n in insns(w):
-        if op == 5 and n >= 3:
-            s = struct.pack('<%dI' % (n-2), *w[i+2:i+n]).split(b'\0')[0].decode()
-            if s == 'weight': var_w = w[i+1]
-        if op == 22 and w[i+2] == 32 and f32 is None: f32 = w[i+1]   # OpTypeFloat 32
-    assert var_w and f32, 'weight/float type not found'
-    fmin = {}
-    for i, op, n in insns(w):
-        if op == 12 and n == 7 and w[i+4] == 37: fmin[w[i+2]] = (w[i+1], w[i+3])  # FMin: id -> (type, set)
-    stores = [i for i, op, n in insns(w) if op == 62 and w[i+1] == var_w and w[i+2] in fmin]
-    assert len(stores) == 1, 'expected one FMin store to weight, got %d' % len(stores)
-    st = stores[0]
-    fmin_id = w[st+2]; ty, setid = fmin[fmin_id]
-    first_fn = next(i for i, op, n in insns(w) if op == 54)
-    bound = w[3]; cid, rid = bound, bound + 1
-    kbits = SENT_TAA if RUNTIME else struct.unpack('<I', struct.pack('<f', K))[0]
-    w[st+2] = rid
-    w[st:st] = [(7 << 16) | 12, ty, rid, setid, 40, fmin_id, cid]      # %rid = FMax %fmin_id %K
-    assert st > first_fn
-    w[first_fn:first_fn] = [(4 << 16) | 43, f32, cid, kbits]            # %cid = OpConstant float K
-    w[3] = bound + 2
-    return struct.pack('<%dI' % len(w), *w)
 
-def patch_taa_floor_opt(blob):
-    """TAA_frag_Opt has no debug names. Same edit: the single scalar FMin(1.0, x) that clamps the
-    blend weight gets its result renamed and a FMax(that, K) defines the original id."""
-    K = float(os.environ.get('P3_TAA_MIN', '0.1'))
-    w = words(blob)
-    f32 = None; one = None
-    for i, op, n in insns(w):
-        if op == 22 and w[i+2] == 32 and f32 is None: f32 = w[i+1]
-    for i, op, n in insns(w):
-        if op == 43 and n == 4 and w[i+1] == f32 and w[i+3] == 0x3F800000: one = w[i+2]
-    assert f32 and one, 'float / 1.0 constant not found'
-    hits = [i for i, op, n in insns(w) if op == 12 and n == 7 and w[i+1] == f32 and w[i+4] == 37 and w[i+5] == one]
-    assert len(hits) == 1, 'expected one scalar FMin(1.0, x), got %d' % len(hits)
-    st = hits[0]
-    old_id, setid = w[st+2], w[st+3]
-    first_fn = next(i for i, op, n in insns(w) if op == 54)
-    bound = w[3]; nid, cid = bound, bound + 1
-    kbits = SENT_TAA if RUNTIME else struct.unpack('<I', struct.pack('<f', K))[0]
-    w[st+2] = nid
-    w[st+7:st+7] = [(7 << 16) | 12, f32, old_id, setid, 40, nid, cid]    # %old = FMax %nid %K
-    assert st > first_fn
-    w[first_fn:first_fn] = [(4 << 16) | 43, f32, cid, kbits]
-    w[3] = bound + 2
-    return struct.pack('<%dI' % len(w), *w)
+def I(op, *args):
+    """Words of one instruction."""
+    return [((len(args) + 1) << 16) | op] + list(args)
 
-def patch_motion_noise(blob):
-    """Tonemap shaders jitter the sample UV by (noise - 0.5) * motion every frame (stochastic motion
-    blur). That per-frame noise is the grain seen while moving. Make it (noise - noise) = 0: no jitter,
-    no grain, same module size. P3_MOTION_NOISE=1 keeps the original behaviour."""
-    if os.environ.get('P3_MOTION_NOISE', '0') == '1':
-        return blob
-    w = words(blob)
-    kbits = struct.unpack('<I', struct.pack('<f', 0.754877687))[0]
-    cid = None
-    for i, op, n in insns(w):
-        if op == 43 and n == 4 and w[i+3] == kbits: cid = w[i+2]
-    assert cid, 'noise constant not found'
-    ins = list(insns(w))
-    fm = next(k for k, (i, op, n) in enumerate(ins) if op == 133 and cid in w[i+3:i+5])
-    fr = next(k for k in range(fm, len(ins)) if ins[k][1] == 12 and ins[k][2] == 6 and w[ins[k][0]+4] == 10)
-    sub = next(k for k in range(fr, min(fr + 12, len(ins))) if ins[k][1] == 131)
-    i = ins[sub][0]
-    w[i+4] = w[i+3]
-    return struct.pack('<%dI' % len(w), *w)
 
 def f32_id(w):
     return next(w[i+1] for i, op, n in insns(w) if op == 22 and w[i+2] == 32)
 
-def const_f32(w, val):
-    """Id of a float32 OpConstant == val; added before the first function if missing."""
-    f32 = f32_id(w); bits = struct.unpack('<I', struct.pack('<f', val))[0]
+
+def alloc(w, n=1):
+    base = w[3]; w[3] += n
+    return list(range(base, base + n))
+
+
+def first_function(w):
+    return next(i for i, op, n in insns(w) if op == 54)
+
+
+def const_f32_bits(w, bits):
+    """Id of a float32 OpConstant with these bits; added before the first function if missing."""
+    f32 = f32_id(w)
     for i, op, n in insns(w):
         if op == 43 and n == 4 and w[i+1] == f32 and w[i+3] == bits: return w[i+2]
-    first_fn = next(i for i, op, n in insns(w) if op == 54)
-    cid = w[3]; w[3] += 1
-    w[first_fn:first_fn] = [(4 << 16) | 43, f32, cid, bits]
+    cid, = alloc(w)
+    w[first_function(w):first_function(w)] = I(43, f32, cid, bits)
     return cid
+
+
+def grain_consts(w):
+    """(S, 1.0) constant ids."""
+    sbits = SENT_GRAIN if RUNTIME else f32bits(0.0)
+    return const_f32_bits(w, sbits), const_f32_bits(w, f32bits(1.0))
+
+
+def blend(w, ty, mul_op, x, c, out, S, one):
+    """Words for  out = x*S + c*(1-S)  (ty scalar f32 with FMul, or float vector with VectorTimesScalar).
+    Exact for S = 1.0 (out == x) and S = 0.0 (out == c)."""
+    f32 = f32_id(w)
+    k, a, b = alloc(w, 3)
+    return (I(OP_FSUB, f32, k, one, S) + I(mul_op, ty, a, x, S) + I(mul_op, ty, b, c, k) + I(OP_FADD, ty, out, a, b))
+
+
+def apply_edits(w, edits):
+    """edits: (start, old_len, new_words); applied from the highest start so earlier indices stay valid."""
+    for start, old_len, new in sorted(edits, key=lambda e: -e[0]):
+        w[start:start+old_len] = new
+
+
+def patch_motion_noise(blob):
+    """Tonemap shaders jitter the sample UV by (noise - 0.5) * motion every frame (stochastic motion blur);
+    that per-frame noise is grain while moving. The FSub (noise - 0.5) result is multiplied by S."""
+    if not RUNTIME and not BAKED_REMOVE: return blob
+    w = words(blob)
+    kbits = f32bits(0.754877687)
+    cid = None
+    for i, op, n in insns(w):
+        if op == 43 and n == 4 and w[i+3] == kbits: cid = w[i+2]
+    assert cid, 'noise constant not found'
+    S, one = grain_consts(w)
+    ins = list(insns(w))
+    fm = next(k for k, (i, op, n) in enumerate(ins) if op == OP_FMUL and cid in w[i+3:i+5])
+    fr = next(k for k in range(fm, len(ins)) if ins[k][1] == 12 and ins[k][2] == 6 and w[ins[k][0]+4] == 10)   # Fract
+    sub = next(k for k in range(fr, min(fr + 12, len(ins))) if ins[k][1] == OP_FSUB)
+    i = ins[sub][0]
+    ty, rid, a, b = w[i+1], w[i+2], w[i+3], w[i+4]
+    assert ty == f32_id(w), 'motion dither is not a scalar float'
+    tmp, = alloc(w)
+    w[i:i+5] = I(OP_FSUB, ty, tmp, a, b) + I(OP_FMUL, ty, rid, tmp, S)
+    return struct.pack('<%dI' % len(w), *w)
+
 
 def patch_shadow_noise(blob):
     """Per-frame lighting noise in the directional light shader:
-    1) ShadowNoise() (PCG hash of fragCoord+frame) returns a constant instead: no PCF rotation grain
-       and no dithered cascade blend (fract(29*c+0.17)=0.5 -> hard seam mid-blend).
-    2) ssNoise (screen-space contact shadow jitter, IGN + frame) is stored as a constant 0.5.
-    EXPERIMENTAL, off by default: only runs with P3_SHADOW_NOISE=0. Modules without these patterns are untouched."""
-    if os.environ.get('P3_SHADOW_NOISE', '1') == '1':
-        return blob
+    1) ShadowNoise() (PCG hash of fragCoord+frame): the noise value becomes x*S + C*(1-S) with C = 0.33/29, which
+       also makes the dithered cascade blend (fract(29*c+0.17)) a fixed 0.5 when S = 0.
+    2) ssNoise (screen-space contact shadow jitter, IGN + frame): stored value becomes x*S + 0.5*(1-S).
+    Modules without these patterns are untouched."""
+    if not RUNTIME and not BAKED_REMOVE: return blob
     w = words(blob)
     u = {}
     for i, op, n in insns(w):
         if op == 43 and n == 4 and w[i+3] in (1597334677, 3812015801): u[w[i+3]] = w[i+2]
     if len(u) != 2: return blob
     f32 = f32_id(w)
-    c_noise = const_f32(w, 0.33 / 29.0)
-    c_half = const_f32(w, 0.5)
-    k_ign = struct.unpack('<I', struct.pack('<f', 52.9829178))[0]
+    c_noise = const_f32_bits(w, f32bits(0.33 / 29.0))
+    c_half = const_f32_bits(w, f32bits(0.5))
+    S, one = grain_consts(w)
+    k_ign = f32bits(52.9829178)
     ign = next((w[i+2] for i, op, n in insns(w) if op == 43 and n == 4 and w[i+1] == f32 and w[i+3] == k_ign), None)
-    ins = list(insns(w)); changed = 0
-    # ShadowNoise (standalone or inlined into main): the one FMul(float(hash), 2^-32) in a function
-    # that uses both hash constants becomes OpCopyObject of the constant (+ OpNop to keep size).
-    k32 = 0x2F800000
-    c32 = next((w[i+2] for i, op, n in insns(w) if op == 43 and n == 4 and w[i+1] == f32 and w[i+3] == k32), None)
+    ins = list(insns(w)); edits = []; ss_done = set()
+    # ShadowNoise (standalone or inlined into main): the one FMul(float(hash), 2^-32) in a function that uses both
+    # hash constants.
+    c32 = next((w[i+2] for i, op, n in insns(w) if op == 43 and n == 4 and w[i+1] == f32 and w[i+3] == 0x2F800000), None)
     fn_start = None
     for k, (i, op, n) in enumerate(ins):
         if op == 54: fn_start = k
@@ -140,81 +137,66 @@ def patch_shadow_noise(blob):
             body = ins[fn_start:k]
             used = set(x for (j, o, m) in body for x in w[j+1:j+m])
             if c32 and u[1597334677] in used and u[3812015801] in used:
-                fm = [j for (j, o, m) in body if o == 133 and m == 5 and c32 in w[j+3:j+5]]
+                fm = [j for (j, o, m) in body if o == OP_FMUL and m == 5 and c32 in w[j+3:j+5]]
                 assert len(fm) == 1, 'ShadowNoise: expected one FMul by 2^-32, got %d' % len(fm)
                 j = fm[0]
-                w[j:j+5] = [(4 << 16) | 83, w[j+1], w[j+2], c_noise, (1 << 16)]; changed += 1
+                ty, rid, a, b = w[j+1], w[j+2], w[j+3], w[j+4]
+                assert ty == f32
+                tmp, = alloc(w)
+                edits.append((j, 5, I(OP_FMUL, ty, tmp, a, b) + blend(w, ty, OP_FMUL, tmp, c_noise, rid, S, one)))
             fn_start = None
     # ssNoise: Store of Fract(FAdd(FMul(x, 52.98...), frame))
     if ign:
         for k, (i, op, n) in enumerate(ins):
-            if op == 133 and ign in w[i+3:i+5]:
-                add = next(j for j in range(k+1, k+4) if ins[j][1] == 129)
+            if op == OP_FMUL and ign in w[i+3:i+5]:
+                add = next(j for j in range(k+1, k+4) if ins[j][1] == OP_FADD)
                 fr = next(j for j in range(add+1, add+4) if ins[j][1] == 12 and ins[j][2] == 6 and w[ins[j][0]+4] == 10)
                 rid = w[ins[fr][0]+2]
                 for (j, o, m) in ins[fr:fr+6]:
-                    if o == 62 and w[j+2] == rid: w[j+2] = c_half; changed += 1
-    return struct.pack('<%dI' % len(w), *w) if changed else blob
+                    if o == 62 and w[j+2] == rid and j not in ss_done:
+                        ss_done.add(j)
+                        v, = alloc(w)
+                        edits.append((j, m, blend(w, f32, OP_FMUL, rid, c_half, v, S, one) + [w[j]] + [w[j+1], v] + w[j+3:j+m]))
+    if not edits: return blob
+    apply_edits(w, edits)
+    return struct.pack('<%dI' % len(w), *w)
+
 
 def patch_indirect_noise(blob):
-    """IndirectPass: blue-noise texel (Texture_Sample fetched at invocation & 63) seeds the indirect
-    ray directions and an 8-bit dither. Replace the fetch with a constant (0.5,0.5,0.5,0.5):
-    no sampling grain, dither term (n-0.5)/127 becomes 0. EXPERIMENTAL, off by default: only runs with P3_INDIRECT_NOISE=0."""
-    if os.environ.get('P3_INDIRECT_NOISE', '1') == '1':
-        return blob
+    """IndirectPass: blue-noise texel (Texture fetch at invocation & 63) seeds the indirect ray directions and an
+    8-bit dither. The fetched vec4 becomes  fetch*S + (0.5,0.5,0.5,0.5)*(1-S):  S = 0 -> no sampling grain, dither
+    term (n-0.5)/127 becomes 0."""
+    if not RUNTIME and not BAKED_REMOVE: return blob
     w = words(blob)
+    f32 = f32_id(w)
     c63 = next((w[i+2] for i, op, n in insns(w) if op == 44 and n == 5 and w[i+3] == w[i+4]
                 and any(o2 == 43 and w[j+2] == w[i+3] and w[j+3] == 63 for j, o2, m in insns(w))), None)
     assert c63, 'v2int(63,63) not found'
     ands = {w[i+2] for i, op, n in insns(w) if op == 199 and c63 in w[i+4:i+5]}
     assert ands, 'AND 63 not found'
-    ins = list(insns(w))
-    hits = [i for i, op, n in ins if op == 95 and n == 7 and w[i+4] in ands]
+    hits = [i for i, op, n in insns(w) if op == 95 and n == 7 and w[i+4] in ands]
     assert len(hits) == 1, 'expected one blue-noise fetch, got %d' % len(hits)
-    h = hits[0]
-    c = const_f32(w, 0.5)
-    ins = list(insns(w)); h = next(i for i, op, n in ins if op == 95 and n == 7 and w[i+4] in ands)
-    ty, rid = w[h+1], w[h+2]
-    cv = w[3]; w[3] += 1
-    first_fn = next(i for i, op, n in insns(w) if op == 54)
-    w[first_fn:first_fn] = [(7 << 16) | 44, ty, cv, c, c, c, c]
-    h += 7
-    w[h:h+7] = [(4 << 16) | 83, ty, rid, cv, 0, 0, 0][:4] + [(1 << 16) | 0] * 3   # OpCopyObject + 3 OpNop
+    ty = w[hits[0]+1]
+    assert any(op == 23 and w[i+1] == ty and w[i+2] == f32 and w[i+3] == 4 for i, op, n in insns(w)), 'fetch is not a float vec4'
+    c_half = const_f32_bits(w, f32bits(0.5))
+    S, one = grain_consts(w)
+    cv, = alloc(w)
+    w[first_function(w):first_function(w)] = I(44, ty, cv, c_half, c_half, c_half, c_half)
+    h = next(i for i, op, n in insns(w) if op == 95 and n == 7 and w[i+4] in ands)
+    rid = w[h+2]
+    tmp, = alloc(w)
+    fetch = w[h:h+7]; fetch[2] = tmp
+    w[h:h+7] = fetch + blend(w, ty, OP_VTS, tmp, cv, rid, S, one)
     return struct.pack('<%dI' % len(w), *w)
 
-def patch_light_all(blob):
-    return patch_shadow_noise(blob)
-
-def patch_indirect_history(blob):
-    """TAAPrePass1 blends the new indirect-light (SH) frame into history with base weight
-    interp = 0.08 (x tap-spread factor; max'd with the post-disocclusion ramp 1/(n+1), so recovery
-    after rejection stays fast). That 0.08 OpConstant has exactly one use. Lower it = more frames
-    averaged = less indirect-light grain, slower reaction to lighting changes.
-    P3_INDIRECT_INTERP (default 0.02; 0.08 = original)."""
-    v = float(os.environ.get('P3_INDIRECT_INTERP', '0.02'))
-    old = struct.unpack('<I', struct.pack('<f', 0.08))[0]
-    if abs(v - 0.08) < 1e-6 and not RUNTIME: return blob
-    w = words(blob); f32 = f32_id(w)
-    ids = [i for i, op, n in insns(w) if op == 43 and n == 4 and w[i+1] == f32 and w[i+3] == old]
-    assert len(ids) == 1, 'expected one 0.08 constant, got %d' % len(ids)
-    cid = w[ids[0]+2]
-    uses = [i for i, op, n in insns(w) if op != 43 and op != 71 and cid in w[i+1:i+n]]
-    assert len(uses) == 1, 'expected one use of 0.08, got %d' % len(uses)
-    w[ids[0]+3] = SENT_IND if RUNTIME else struct.unpack('<I', struct.pack('<f', v))[0]
-    return struct.pack('<%dI' % len(w), *w)
 
 PATCHES = {
-    'TAA_frag.spv': patch_taa_floor,
-    'TAA_frag_Opt.spv': patch_taa_floor_opt,
     'TonemapLens_frag.spv': patch_motion_noise,
     'TonemapLens_frag_EDR.spv': patch_motion_noise,
     'TonemapLens_frag_Opt.spv': patch_motion_noise,
     'Tonemap_frag_Opt.spv': patch_motion_noise,
-    'TAAPrePass1_frag.spv': patch_indirect_history,
-    'TAAPrePass1_frag_Opt.spv': patch_indirect_history,
-    'TAAPrePass1_frag_ShAtlas.spv': patch_indirect_history,
-    'TAAPrePass1_frag_ShAtlas_Opt.spv': patch_indirect_history,
 }
+
 
 def main(path):
     raw = open(path, 'rb').read()
@@ -229,20 +211,22 @@ def main(path):
         ent.append([no, off, sz, nm])
     order = sorted(range(cnt), key=lambda k: ent[k][1])
     base = ent[order[0]][1]
-    blobs = {}; done = set()
+    blobs = {}; done = set(); n_light = n_ind = 0
     for k in order:
         no, off, sz, nm = ent[k]
         b = d[off:off+sz]
         if nm in PATCHES:
             b = PATCHES[nm](b); done.add(nm); print('patched', nm, sz, '->', len(b))
         if nm.startswith('IndirectPass_comp'):
-            b = patch_indirect_noise(b); print('indirect', nm, '->', len(b))
+            b = patch_indirect_noise(b); n_ind += 1; print('indirect', nm, sz, '->', len(b))
         if nm.endswith('.spv') and nm not in PATCHES and nm.startswith('Light'):
             nb = patch_shadow_noise(b)
-            if nb is not b: print('shadow', nm, len(b), '->', len(nb))
+            if nb is not b: n_light += 1; print('shadow', nm, len(b), '->', len(nb))
             b = nb
         blobs[k] = b
     assert done == set(PATCHES), 'missing: %s' % (set(PATCHES) - done)
+    assert n_ind == 8, 'expected 8 IndirectPass modules, got %d' % n_ind
+    assert n_light >= 30, 'expected the directional light modules to be patched, got %d' % n_light
     out = bytearray(d[:base]); pos = base
     for k in order:
         out += b'\0' * (pos - len(out))
@@ -259,6 +243,7 @@ def main(path):
     open(path, 'wb').write(new)
     print('wrote', path, len(new))
 
+
 def patch_apk(apk):
     import zipfile, os, tempfile
     ent = 'assets/Shaders_SPIRV/Shaders.pack'
@@ -274,6 +259,7 @@ def patch_apk(apk):
             data = new if info.filename == ent else zi.read(info.filename)
             zo.writestr(info, data, compress_type=info.compress_type)
     os.replace(out, apk)
+
 
 if __name__ == '__main__':
     if sys.argv[1].endswith('.apk'): patch_apk(sys.argv[1])
