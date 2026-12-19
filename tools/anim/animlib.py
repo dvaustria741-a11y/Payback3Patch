@@ -74,3 +74,20 @@ def fk2(parent,pos,q):
         if p<0: Rw[b]=R; Pw[b]=pos[b]
         else: Rw[b]=Rw[p]@R; Pw[b]=Pw[p]+Rw[p]@pos[b]
     return Pw
+
+def enc_clip(A,pos,q,fps):
+    """inverse of Anim.clip: pos[f,33,3] cm (absolute local), q[f,33,4] -> bytes (u16 frames,u16 fps + data)"""
+    f=pos.shape[0]; out=bytearray(struct.pack('<HH',f,fps))
+    rel=pos-A.bind_off[None]
+    for b in range(33):
+        for k in range(3):
+            prev=0
+            for t in range(f):
+                v=int(round(rel[t,b,k]*A.scale)); v=max(-32768,min(32767,v))
+                out+=struct.pack('<H',(v-prev)&0xffff); prev=v
+    px=py=pz=0   # decoder keeps the xor state across bones
+    for b in range(33):
+        for t in range(f):
+            a,bb,c=enc_quat(q[t,b])
+            out+=struct.pack('<3H',a^px,bb^py,c^pz); px,py,pz=a,bb,c
+    return bytes(out)

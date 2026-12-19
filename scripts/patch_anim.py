@@ -9,7 +9,8 @@ File format (ObjCharacter Anim{Male,Female}.dat; read from libpayback3.so loader
 Male : the mod's file is used as is.
 Female: stock female header + stock female clips, with the clips the mod customised (CUSTOM) replaced by the male
         mod's. Same 33-bone hierarchy and bind rotations, so they decode onto the female skeleton.
-P3_ANIM=0 disables everything; P3_ANIM_FEMALE=0 leaves the female file stock; P3_ANIM_FEMALE_CLIPS="1,2,3,4,6" overrides.
+P3_ANIM=0 disables everything; P3_ANIM_FEMALE=0 leaves the female file stock; P3_ANIM_FEMALE_CLIPS="1,2,3,4,6,29" overrides.
+P3_JUMP=0 keeps the stock jump clip (29) for both characters.
 """
 import lzma, os, shutil, struct, subprocess, sys, tempfile, zipfile
 
@@ -17,7 +18,8 @@ MALE = 'assets/Data/Additional/ObjCharacterAnimMale.dat'
 FEMALE = 'assets/Data/Additional/ObjCharacterAnimFemale.dat'
 HDR = 668
 CLIPS = 59
-CUSTOM = [int(x) for x in os.environ.get('P3_ANIM_FEMALE_CLIPS', '1,2,3,4,6').split(',') if x.strip()]
+JUMP = os.environ.get('P3_JUMP', '1') != '0'   # clip 29 = the game's jump clip; replaced by assets/jump29.bin
+CUSTOM = [int(x) for x in os.environ.get('P3_ANIM_FEMALE_CLIPS', '1,2,3,4,6,29' if JUMP else '1,2,3,4,6').split(',') if x.strip()]
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 def unpack(raw):
@@ -56,6 +58,14 @@ def main(apk):
     for i in range(CLIPS):
         if i in CUSTOM and 4 <= i <= 7:
             assert cm[i][2:] == cf[i][2:], 'clip %d timing differs (would trip the move-cycle check)' % i
+    if JUMP:
+        jump = open(os.path.join(HERE, '..', 'assets', 'jump29.bin'), 'rb').read()
+        o, sz, f, r = cm[29]
+        assert len(jump) == 4 + 396 * struct.unpack('<H', jump[:2])[0] and struct.unpack('<HH', jump[:4]) == (f, r), 'jump clip timing differs from stock'
+        mod = mod[:o] + jump + mod[o + sz:]
+        cm = clips(mod)
+        mod_raw = pack(male_raw, mod)
+        print('patch_anim: custom jump (clip 29) applied')
     new = {MALE: mod_raw}
     if os.environ.get('P3_ANIM_FEMALE', '1') != '0':
         parts = [sf[:HDR]]
