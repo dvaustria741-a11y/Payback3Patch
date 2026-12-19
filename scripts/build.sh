@@ -73,6 +73,9 @@ python3 "$ROOT/scripts/patch_menu.py" "$WORK/stage/split_config.arm64_v8a.apk"
 # Play a song: write its 4-digit number (see tools/radio/README.md) into P3Radio.txt next to P3Patch.ini.
 python3 "$ROOT/scripts/patch_radio.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
+# In-game radio panel (hook in the per-frame HUD draw; needs the atlas sprites). P3_RADIO_UI=0 disables.
+python3 "$ROOT/scripts/patch_radio_ui.py" "$WORK/stage/split_config.arm64_v8a.apk"
+
 # 16 KB page alignment needs build-tools 35+; fall back to 4 KB page alignment.
 if "$ZIPALIGN" 2>&1 | grep -q -- '-P'; then ZA_FLAGS=(-P 16 -f); else ZA_FLAGS=(-p -f); fi
 echo "zipalign flags: ${ZA_FLAGS[*]}"
