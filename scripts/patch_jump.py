@@ -10,7 +10,8 @@ Now (v3.0.4 sites, every word checked before writing):
   caller     -> mov w10,w0 (uses the returned clip id)
 Moving + airborne only (flag byte 0, landing word still negative): cave B also forces layer weight 1.0 (the pose replaces the run cycle from
 takeoff, no 12-tick fade-in) and replaces the height-driven phase with time since takeoff: phase = min(1, ticks/64), so the whole clip
-(launch -> glide -> reach) plays over ~1s (real jumps last 0.6-1.0s) instead of saturating in the first tenth of a second or freezing on its last pose. Standing jump and landing fade are untouched.
+(launch -> glide -> reach) plays over ~1s (real jumps last 0.6-1.0s) instead of saturating in the first tenth of a second or freezing on its last pose. The post-landing fade of a moving jump is also shortened (weight squared: ~18 ticks -> ~6), because the stock fade holds the last pose for ~0.3s and it read as a freeze.
+Standing jump is untouched.
 P3_JUMP_SNAP=0 keeps the old fade-in and height phase. P3_JUMP_TICKS_LOG2=N changes the duration (2**N ticks).
 Other builds (store-site signature only): old behaviour, the stock clip 29 plays while moving too.
 P3_RUNJUMP=0 disables; P3_RUN_JUMP_CLIP=<id> picks the clip slot (default 57, must match patch_anim).
@@ -28,7 +29,7 @@ RUN_CLIP = int(os.environ.get('P3_RUN_JUMP_CLIP', '57'))
 SNAP = os.environ.get('P3_JUMP_SNAP', '1') != '0'
 
 STORE = 0x362f9c
-CAVE_B = 0x551fd0   # 12 words, runs to the end of the segment padding (0x552000)
+CAVE_B = 0x551fc4   # 15 words, runs to the end of the segment padding (0x552000)
 BUILDER_CBZ = 0x362aa0   # cbz w9,<return false>: the 'standing still' byte (event+0x10) gate; nop'd so moving jumps get a layer too
 BUILDER = {0x362b2c: (0x529A5208, 0x529A5203), 0x362b30: (0x72A81468, 0x72A81463), 0x362b3c: (0x1E270104, 0x1E270064)}
 RET1 = 0x362b5c
@@ -60,7 +61,7 @@ def patch_so(data):
     assert w(d, site) == CSET_W8_LT
     full = (site == 0x362f9c and w(d, RET1) == 0x52800020 and w(d, CALLER) == 0x528003AA and w(d, BUILDER_CBZ) == CBZ_W9
             and all(w(d, a) == o for a, (o, n) in BUILDER.items())
-            and all(w(d, a) == 0 for a in range(CAVE_B, CAVE_B + 48, 4)))
+            and all(w(d, a) == 0 for a in range(CAVE_B, CAVE_B + 60, 4)))
     if not full:
         struct.pack_into('<I', d, site, MOV_W8_1)
         print('patch_jump: site 0x%x cset w8,lt -> mov w8,#1 (stock jump clip while moving; hook sites not matched)' % site)
@@ -68,18 +69,21 @@ def patch_so(data):
     scvtf = 0x1E020000 | ((64 - PHASE_FBITS) << 10) | (11 << 5) | 1   # scvtf s1, w11, #N
     # cave B: w0 = 29 if standing else RUN_CLIP (flag byte in w12). Moving and airborne (w10 = landing word, negative until touchdown):
     # weight 1.0 (s0=1, s2=2 before the smoothstep) and phase s1 = min(1, (now - start) / 2**N), now in w9, start at [x8-4]
-    caveB = [0x3940210C,                      # ldrb w12,[x8,#8]   stock 'standing still' byte
-             0x528003A0,                      # mov w0,#29
-             0x35000000 | (9 << 5) | 12,      # cbnz w12,end       standing -> stock clip
-             0x52800000 | (RUN_CLIP << 5),    # mov w0,#RUN_CLIP
-             0x36F800EA if SNAP else 0x14000007,   # tbz w10,#31,end   landed -> leave the landing fade alone
-             0x1E2E1000,                      # fmov s0,#1.0
-             0x1E201002,                      # fmov s2,#2.0
-             0xB85FC10B,                      # ldur w11,[x8,#-4]  jump start tick
-             0x4B0B012B,                      # sub w11,w9,w11
-             scvtf,                           # scvtf s1,w11,#N
-             0x1E207821,                      # fminnm s1,s1,s0    clamp at 1.0
-             b(CAVE_B + 44, RET1 + 4)]
+    caveB = [0x3940210C,                      # 0  ldrb w12,[x8,#8]   stock 'standing still' byte
+             0x528003A0,                      # 1  mov w0,#29
+             0x35000000 | (12 << 5) | 12,     # 2  cbnz w12,end       standing -> stock clip, nothing else changes
+             0x52800000 | (RUN_CLIP << 5),    # 3  mov w0,#RUN_CLIP
+             0x36F80000 | (8 << 5) | 10 if SNAP else 0x14000000 | 10,   # 4  tbz w10,#31,land   landed (w10 >= 0) -> fast fade
+             0x1E2E1000,                      # 5  fmov s0,#1.0       airborne: weight 1.0
+             0x1E201002,                      # 6  fmov s2,#2.0
+             0xB85FC10B,                      # 7  ldur w11,[x8,#-4] jump start tick
+             0x4B0B012B,                      # 8  sub w11,w9,w11
+             scvtf,                           # 9  scvtf s1,w11,#N
+             0x1E207821,                      # 10 fminnm s1,s1,s0    clamp phase at 1.0
+             0x14000003,                      # 11 b end
+             0x1E200800,                      # 12 land: fmul s0,s0,s0   weight t^2 -> t^4: the 18-tick post-landing fade becomes ~6 ticks
+             0xD503201F,                      # 13 nop
+             b(CAVE_B + 56, RET1 + 4)]
     for i, v in enumerate(caveB): struct.pack_into('<I', d, CAVE_B + 4 * i, v)
     struct.pack_into('<I', d, BUILDER_CBZ, NOP)
     for a, (o, n) in BUILDER.items(): struct.pack_into('<I', d, a, n)
