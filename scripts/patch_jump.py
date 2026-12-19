@@ -8,6 +8,9 @@ Now (v3.0.4 sites, every word checked before writing):
   store site -> cave A: real flag saved at entry+0x11 (padding byte), entry+0x10 forced to 1 so the builder always succeeds
   builder    -> cave B: returns the clip id (29 standing, RUN_CLIP moving) instead of 1; x8 kept alive by moving a scratch to w3
   caller     -> mov w10,w0 (uses the returned clip id)
+Moving jumps also skip the 12-tick fade-in (the builder's weight ramp): while airborne and moving, cave B forces weight 1.0 (s0=1, s2=2 before
+the smoothstep) so the jump pose replaces the run cycle from takeoff instead of showing the run stride for most of a ~0.4s jump. Landing fade-out
+and the standing jump are untouched. P3_JUMP_SNAP=0 keeps the old fade-in.
 Playback time is scrubbed by jump progress, so the clip must keep the stock frame count/fps (patch_anim writes it into RUN_CLIP).
 Other builds (store-site signature only): old behaviour, the stock clip 29 plays while moving too.
 P3_RUNJUMP=0 disables; P3_RUN_JUMP_CLIP=<id> picks the clip slot (default 57, must match patch_anim).
@@ -22,6 +25,7 @@ STRB_W8_X21_10 = 0x390042A8
 MOV_W8_1 = 0x52800028
 SIG = struct.pack('<4I', FMOV_S1_025, FCMP_S0_S1, CSET_W8_LT, STRB_W8_X21_10)
 RUN_CLIP = int(os.environ.get('P3_RUN_JUMP_CLIP', '57'))
+SNAP = os.environ.get('P3_JUMP_SNAP', '1') != '0'
 
 STORE = 0x362f9c
 CAVE_A, CAVE_B = 0x551fd0, 0x551fe0
@@ -53,13 +57,15 @@ def patch_so(data):
     assert w(d, site) == CSET_W8_LT
     full = (site == STORE and w(d, RET1) == 0x52800020 and w(d, CALLER) == 0x528003AA
             and all(w(d, a) == o for a, (o, n) in BUILDER.items())
-            and all(w(d, a) == 0 for a in range(CAVE_A, CAVE_B + 24, 4)))
+            and all(w(d, a) == 0 for a in range(CAVE_A, CAVE_B + 32, 4)))
     if not full:
         struct.pack_into('<I', d, site, MOV_W8_1)
         print('patch_jump: site 0x%x cset w8,lt -> mov w8,#1 (stock jump clip while moving; hook sites not matched)' % site)
         return bytes(d)
     caveA = [CSET_W8_LT, 0x390046A8, MOV_W8_1, b(CAVE_A + 12, STORE + 4)]
-    caveB = [0x39402509, 0x528003A0, 0x52800000 | (RUN_CLIP << 5) | 10, 0x7100013F, 0x1A8A1000, b(CAVE_B + 20, RET1 + 4)]
+    # cave B: w0 = 29 if standing else RUN_CLIP; when moving and airborne (w10 = event word, negative until touchdown) force weight 1.0
+    caveB = [0x39402509, 0x528003A0, 0x350000A9, 0x52800000 | (RUN_CLIP << 5), 0x36F8006A if SNAP else 0x14000003,
+             0x1E2E1000, 0x1E201002, b(CAVE_B + 28, RET1 + 4)]
     for i, v in enumerate(caveA): struct.pack_into('<I', d, CAVE_A + 4 * i, v)
     for i, v in enumerate(caveB): struct.pack_into('<I', d, CAVE_B + 4 * i, v)
     struct.pack_into('<I', d, STORE, b(STORE, CAVE_A))
