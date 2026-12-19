@@ -1,22 +1,80 @@
 #!/usr/bin/env python3
-"""Swap the male player-character animation set (assets/Data/Additional/ObjCharacterAnimMale.dat)
-inside base.apk for the custom one in assets/ObjCharacterAnimMale.dat (taken from the AdarshMPro mod).
-P3_ANIM=0 disables. Entry is stored uncompressed, like the original; apksigner re-signs afterwards."""
-import os, shutil, subprocess, sys, tempfile, zipfile
+"""Custom player-character animations from the AdarshMPro mod, in base.apk (in place; apksigner re-signs later).
 
-ENTRY = 'assets/Data/Additional/ObjCharacterAnimMale.dat'
-if os.environ.get('P3_ANIM', '1') == '0':
-    print('patch_anim: disabled'); sys.exit(0)
-apk = sys.argv[1]
-src = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets', 'ObjCharacterAnimMale.dat')
-with zipfile.ZipFile(apk) as z:
-    old = z.getinfo(ENTRY).file_size
-new = os.path.getsize(src)
-tmp = tempfile.mkdtemp()
-dst = os.path.join(tmp, ENTRY); os.makedirs(os.path.dirname(dst))
-shutil.copyfile(src, dst)
-subprocess.run(['zip', '-q', '-X', '-0', os.path.abspath(apk), ENTRY], cwd=tmp, check=True)
-with zipfile.ZipFile(apk) as z:
-    assert z.getinfo(ENTRY).file_size == new and z.getinfo(ENTRY).compress_type == 0
-shutil.rmtree(tmp)
-print('patch_anim: %s %d -> %d bytes' % (ENTRY, old, new))
+File format (ObjCharacter Anim{Male,Female}.dat; read from libpayback3.so loader 0x346bf8): LZMA-alone stream of
+  header : u16 ver(0), u16 clips(59), f32 height-scale, u16 bones(33), u16 parent[32], 3 x (33 x i16[3]) bind data
+           (668 bytes, character specific: bone offsets, scale)
+  clips  : per clip u16 frames, u16 fps, then (if frames) 33*3*frames delta-coded i16 positions (relative to the
+           character's own bind offsets, scaled by its own height) + 33*frames packed quaternions (6 bytes) = 4+396*frames
+Male : the mod's file is used as is.
+Female: stock female header + stock female clips, with the clips the mod customised (CUSTOM) replaced by the male
+        mod's. Same 33-bone hierarchy and bind rotations, so they decode onto the female skeleton.
+P3_ANIM=0 disables everything; P3_ANIM_FEMALE=0 leaves the female file stock; P3_ANIM_FEMALE_CLIPS="1,2,3,4,6" overrides.
+"""
+import lzma, os, shutil, struct, subprocess, sys, tempfile, zipfile
+
+MALE = 'assets/Data/Additional/ObjCharacterAnimMale.dat'
+FEMALE = 'assets/Data/Additional/ObjCharacterAnimFemale.dat'
+HDR = 668
+CLIPS = 59
+CUSTOM = [int(x) for x in os.environ.get('P3_ANIM_FEMALE_CLIPS', '1,2,3,4,6').split(',') if x.strip()]
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+def unpack(raw):
+    return lzma.LZMADecompressor(format=lzma.FORMAT_ALONE).decompress(raw)
+
+def clips(d):
+    ver, n, _, bones = struct.unpack('<HHfH', d[:10])
+    assert (ver, n, bones) == (0, CLIPS, 33), (ver, n, bones)
+    off, out = HDR, []
+    for _ in range(n):
+        f, r = struct.unpack('<HH', d[off:off + 4])
+        sz = 4 + (396 * f if f else 0)
+        out.append((off, sz, f, r)); off += sz
+    assert off == len(d), 'clip layout does not add up (%d != %d)' % (off, len(d))
+    return out
+
+def pack(like_raw, data):
+    props, dic, _ = struct.unpack('<BIQ', like_raw[:13])
+    f = [{'id': lzma.FILTER_LZMA1, 'dict_size': dic, 'lc': props % 9, 'lp': (props // 9) % 5,
+          'pb': props // 45, 'preset': 9 | lzma.PRESET_EXTREME}]
+    new = like_raw[:5] + struct.pack('<Q', len(data)) + lzma.compress(data, format=lzma.FORMAT_RAW, filters=f)
+    assert unpack(new) == data
+    return new
+
+def main(apk):
+    if os.environ.get('P3_ANIM', '1') == '0':
+        print('patch_anim: disabled'); return
+    mod_raw = open(os.path.join(HERE, '..', 'assets', 'ObjCharacterAnimMale.dat'), 'rb').read()
+    with zipfile.ZipFile(apk) as z:
+        male_raw, fem_raw = z.read(MALE), z.read(FEMALE)
+    mod, sm, sf = unpack(mod_raw), unpack(male_raw), unpack(fem_raw)
+    cm, cs, cf = clips(mod), clips(sm), clips(sf)
+    assert mod[:HDR] == sm[:HDR], 'mod male skeleton differs from this game build; not applying'
+    assert sm[10:74] == sf[10:74] and mod[10:74] == sf[10:74], 'bone hierarchy differs between male and female'
+    # move-cycle analysis (clips 4..7) requires every clip to keep its frame count / fps; keep female's own timing there
+    for i in range(CLIPS):
+        if i in CUSTOM and 4 <= i <= 7:
+            assert cm[i][2:] == cf[i][2:], 'clip %d timing differs (would trip the move-cycle check)' % i
+    new = {MALE: mod_raw}
+    if os.environ.get('P3_ANIM_FEMALE', '1') != '0':
+        parts = [sf[:HDR]]
+        for i in range(CLIPS):
+            src, c = (mod, cm[i]) if i in CUSTOM else (sf, cf[i])
+            parts.append(src[c[0]:c[0] + c[1]])
+        fem = b''.join(parts)
+        assert fem[:HDR] == sf[:HDR] and len(clips(fem)) == CLIPS
+        new[FEMALE] = pack(fem_raw, fem)
+        print('patch_anim: female clips %s from male mod, others stock (%d -> %d bytes)' % (CUSTOM, len(fem_raw), len(new[FEMALE])))
+    tmp = tempfile.mkdtemp()
+    for ent, data in new.items():
+        p = os.path.join(tmp, ent); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, 'wb').write(data)
+    subprocess.run(['zip', '-q', '-X', '-0', os.path.abspath(apk)] + list(new), cwd=tmp, check=True)
+    shutil.rmtree(tmp)
+    with zipfile.ZipFile(apk) as z:
+        for ent, data in new.items():
+            assert z.read(ent) == data and z.getinfo(ent).compress_type == 0
+    print('patch_anim: male %d -> %d bytes' % (len(male_raw), len(mod_raw)))
+
+if __name__ == '__main__':
+    main(sys.argv[1])
