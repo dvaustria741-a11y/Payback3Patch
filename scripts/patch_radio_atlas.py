@@ -10,7 +10,11 @@ import os, shutil, subprocess, sys, tempfile, zipfile
 try:
     import numpy, PIL, scipy
 except ImportError:
-    subprocess.check_call([sys.executable, '-m', 'pip', 'install', '-q', '--break-system-packages', 'numpy', 'pillow', 'scipy'])
+    import importlib
+    _libs = os.path.join(tempfile.gettempdir(), 'p3_pylibs')
+    subprocess.check_call([sys.executable, '-m', 'pip', 'install', '-q', '--target', _libs, 'numpy', 'pillow', 'scipy'])
+    sys.path.insert(0, _libs)
+    importlib.invalidate_caches()
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
