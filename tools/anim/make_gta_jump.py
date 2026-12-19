@@ -4,11 +4,10 @@ JUMP_launch_R / JUMP_glide poses, retargeted onto the Payback 3 skeleton (see gt
 Usage: make_gta_jump.py <male.dat(lzma)> <ped.ifp> <out.bin> [preview.png]"""
 import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np, animlib as L, gta_retarget as G
-# the game scrubs this clip by jump phase: in the air it runs from frame 4 (0.5) to frame 8 (1.0) and holds frame 8 until touchdown,
-# so frames 4..8 are the airborne glide/descent and frames 0..3 the stand -> land-compress side
-KEYS = [('s', 0), ('land', 36), ('land', 24), ('land', 12), ('glide', 0), ('glide', 12), ('glide', 24), ('glide', 34), ('glide', 44)]
+# moving jump phase = ticks since takeoff / 32 (scripts/patch_jump.py), so the 9 frames play launch -> glide -> reach in order over ~0.5s
+KEYS = [('launch', 0), ('launch', 8), ('launch', 16), ('glide', 0), ('glide', 10), ('glide', 20), ('glide', 30), ('glide', 40), ('glide', 44)]
 NAME = {'launch': 'JUMP_launch_R', 'glide': 'JUMP_glide', 'land': 'JUMP_land'}
-def build(A, an, ease=0.35):
+def build(A, an, ease=0.0):
     st = G.gta_world(an['IDLE_stance'], 0, False); sg = G.game_stand(A)
     sp, sq, _ = A.clip(29); P, Q = [], []
     for k, t in KEYS:

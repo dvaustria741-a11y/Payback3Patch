@@ -5,13 +5,13 @@ Stock: the per-character jump event stores a "standing still" flag at entry+0x10
 strb w8,[x21,#0x10]); the anim builder (0x362a64) returns false when it is 0, so a jump while moving kept the run cycle.
 The caller (0x126be8) hard-codes clip 29 (mov w10,#0x1d at 0x126c5c).
 Now (v3.0.4 sites, every word checked before writing):
-  store site -> cave A: real flag saved at entry+0x11 (padding byte), entry+0x10 forced to 1 so the builder always succeeds
+  builder gate -> nop: the builder no longer returns false for a moving jump (the stock flag byte at event+0x10 is left alone)
   builder    -> cave B: returns the clip id (29 standing, RUN_CLIP moving) instead of 1; x8 kept alive by moving a scratch to w3
   caller     -> mov w10,w0 (uses the returned clip id)
-Moving jumps also skip the 12-tick fade-in (the builder's weight ramp): while airborne and moving, cave B forces weight 1.0 (s0=1, s2=2 before
-the smoothstep) so the jump pose replaces the run cycle from takeoff instead of showing the run stride for most of a ~0.4s jump. Landing fade-out
-and the standing jump are untouched. P3_JUMP_SNAP=0 keeps the old fade-in.
-Playback time is scrubbed by jump progress, so the clip must keep the stock frame count/fps (patch_anim writes it into RUN_CLIP).
+Moving + airborne only (flag byte 0, landing word still negative): cave B also forces layer weight 1.0 (the pose replaces the run cycle from
+takeoff, no 12-tick fade-in) and replaces the height-driven phase with time since takeoff: phase = min(1, ticks/32), so the whole clip
+(launch -> glide -> reach) plays over ~0.5s instead of saturating in the first tenth of a second. Standing jump and landing fade are untouched.
+P3_JUMP_SNAP=0 keeps the old fade-in and height phase. P3_JUMP_TICKS_LOG2=N changes the duration (2**N ticks).
 Other builds (store-site signature only): old behaviour, the stock clip 29 plays while moving too.
 P3_RUNJUMP=0 disables; P3_RUN_JUMP_CLIP=<id> picks the clip slot (default 57, must match patch_anim).
 """
@@ -28,10 +28,13 @@ RUN_CLIP = int(os.environ.get('P3_RUN_JUMP_CLIP', '57'))
 SNAP = os.environ.get('P3_JUMP_SNAP', '1') != '0'
 
 STORE = 0x362f9c
-CAVE_A, CAVE_B = 0x551fd0, 0x551fe0
+CAVE_B = 0x551fd0   # 12 words, runs to the end of the segment padding (0x552000)
+BUILDER_CBZ = 0x362aa0   # cbz w9,<return false>: the 'standing still' byte (event+0x10) gate; nop'd so moving jumps get a layer too
 BUILDER = {0x362b2c: (0x529A5208, 0x529A5203), 0x362b30: (0x72A81468, 0x72A81463), 0x362b3c: (0x1E270104, 0x1E270064)}
 RET1 = 0x362b5c
 CALLER = 0x126c5c
+CBZ_W9 = 0x340006A9; NOP = 0xD503201F
+PHASE_FBITS = int(os.environ.get('P3_JUMP_TICKS_LOG2', '5'))   # moving jump plays over 2**N ticks (1/60 s) from takeoff, default 32
 
 
 def b(frm, to):
@@ -55,20 +58,30 @@ def patch_so(data):
     d = bytearray(data)
     site = find_site(d)
     assert w(d, site) == CSET_W8_LT
-    full = (site == STORE and w(d, RET1) == 0x52800020 and w(d, CALLER) == 0x528003AA
+    full = (site == 0x362f9c and w(d, RET1) == 0x52800020 and w(d, CALLER) == 0x528003AA and w(d, BUILDER_CBZ) == CBZ_W9
             and all(w(d, a) == o for a, (o, n) in BUILDER.items())
-            and all(w(d, a) == 0 for a in range(CAVE_A, CAVE_B + 32, 4)))
+            and all(w(d, a) == 0 for a in range(CAVE_B, CAVE_B + 48, 4)))
     if not full:
         struct.pack_into('<I', d, site, MOV_W8_1)
         print('patch_jump: site 0x%x cset w8,lt -> mov w8,#1 (stock jump clip while moving; hook sites not matched)' % site)
         return bytes(d)
-    caveA = [CSET_W8_LT, 0x390046A8, MOV_W8_1, b(CAVE_A + 12, STORE + 4)]
-    # cave B: w0 = 29 if standing else RUN_CLIP; when moving and airborne (w10 = event word, negative until touchdown) force weight 1.0
-    caveB = [0x39402509, 0x528003A0, 0x350000A9, 0x52800000 | (RUN_CLIP << 5), 0x36F8006A if SNAP else 0x14000003,
-             0x1E2E1000, 0x1E201002, b(CAVE_B + 28, RET1 + 4)]
-    for i, v in enumerate(caveA): struct.pack_into('<I', d, CAVE_A + 4 * i, v)
+    scvtf = 0x1E020000 | ((64 - PHASE_FBITS) << 10) | (11 << 5) | 1   # scvtf s1, w11, #N
+    # cave B: w0 = 29 if standing else RUN_CLIP (flag byte in w12). Moving and airborne (w10 = landing word, negative until touchdown):
+    # weight 1.0 (s0=1, s2=2 before the smoothstep) and phase s1 = min(1, (now - start) / 2**N), now in w9, start at [x8-4]
+    caveB = [0x3940210C,                      # ldrb w12,[x8,#8]   stock 'standing still' byte
+             0x528003A0,                      # mov w0,#29
+             0x35000000 | (9 << 5) | 12,      # cbnz w12,end       standing -> stock clip
+             0x52800000 | (RUN_CLIP << 5),    # mov w0,#RUN_CLIP
+             0x36F800EA if SNAP else 0x14000007,   # tbz w10,#31,end   landed -> leave the landing fade alone
+             0x1E2E1000,                      # fmov s0,#1.0
+             0x1E201002,                      # fmov s2,#2.0
+             0xB85FC10B,                      # ldur w11,[x8,#-4]  jump start tick
+             0x4B0B012B,                      # sub w11,w9,w11
+             scvtf,                           # scvtf s1,w11,#N
+             0x1E207821,                      # fminnm s1,s1,s0    clamp at 1.0
+             b(CAVE_B + 44, RET1 + 4)]
     for i, v in enumerate(caveB): struct.pack_into('<I', d, CAVE_B + 4 * i, v)
-    struct.pack_into('<I', d, STORE, b(STORE, CAVE_A))
+    struct.pack_into('<I', d, BUILDER_CBZ, NOP)
     for a, (o, n) in BUILDER.items(): struct.pack_into('<I', d, a, n)
     struct.pack_into('<I', d, RET1, b(RET1, CAVE_B))
     struct.pack_into('<I', d, CALLER, 0x2A0003EA)
