@@ -14,7 +14,10 @@ New row (a type-35 cycler like the existing ones):  REMOVE GRAIN  (Off / On).
   * Row/value labels use phrase ids 0x2000.. served by a hook on the phrase lookup (0x2fc988); supersedes
     the small "120" hook from patch_fps.py (the "120" string is in the new table too).
 All code goes in a new R+X PT_LOAD (the unused PT_NOTE header re-used, bytes appended to the file). Sites verified for v3.0.3 (versionCode 20) and v3.0.4 (versionCode 22).
-Env: P3_RUNTIME (default 1, 0 = off), P3_MENU_PARTS (hex mask for bisecting a crash, default 1f).
+RENDER DISTANCE row (second new row, after REMOVE GRAIN): a type-39 slider 10..100 % (step 1, default 100, an int at the row's value pointer, same as Resolution (%)), applies live. Same idea as the AdarshMPro mod: a hook on
+  the entry of the perspective-projection builder (fn with the `far < 50000` assert) scales the far plane: far' = min(far, max(min(far,50000)*pct/100, 3000)),
+  so it never raises the far plane. The percent is stored in the second byte of the grain word of P3Patch.ini (0 / out of range = 100) (older files stay valid).
+Env: P3_RUNTIME (default 1, 0 = off), P3_MENU_PARTS (hex mask for bisecting a crash, default 3f).
 """
 import os, struct, sys, zipfile
 
@@ -33,7 +36,7 @@ BSS_OLD_END = 0x537AE58          # p_vaddr 0x5d2400 + p_memsz 0x4da8a58
 # The back-link row sits right after the end row in the original data; the menu code follows it when the page opens,
 # so it MUST be copied too (a zero row there = null parent = crash when opening Graphics).
 # .bss is extended by one page (only p_memsz of the .bss PT_LOAD changes) so the table never crosses the segment end.
-NROWS = 16                       # header + 12 old rows + REMOVE GRAIN + end row + back-link row
+NROWS = 17                       # header + 12 old rows + REMOVE GRAIN + RENDER DISTANCE + end row + back-link row
 BSS = BSS_OLD_END
 BSS_TABLE = BSS + 0x10
 MEMSZ_ADD = 0x1000
@@ -71,8 +74,15 @@ DEF_GRAIN = 0
 ID_120 = 0x2000
 ID_ROW = 0x2001
 ID_OPT = 0x2010
+ID_ROW2 = 0x2002
 ROW_NAME = 'REMOVE GRAIN'
 VAL_GRAIN = 4                    # offset of the row value (u32 index) in the data header
+VAL_RD = 8                       # RENDER DISTANCE row value (u32 index) in the data header
+ROW2_NAME = 'Render Distance'
+RD_MIN, RD_MAX = 10, 100
+RD_DATA = 1 | (RD_MAX << 8) | (RD_MIN << 16) | (RD_MAX << 24)   # slider data: step, max, min, default (same layout as the Resolution (%) row)
+PROJ_SIG = bytes.fromhex('e923016dfd7b02a9fd83009108008a522a40201e68e8a8720101271e6020211e')   # bytes at PROJ_FN+4 (same in v3.0.3 / v3.0.4)
+PROJ_FIRST = 0xFC1D0FEA          # str d10,[sp,#-0x30]!  (displaced by the hook)
 
 
 # ---- tiny AArch64 encoder -----------------------------------------------------------------------
@@ -105,6 +115,13 @@ def ldp_off(rt, rt2, rn, off): return 0xA9400000 | (((off // 8) & 0x7F) << 15) |
 def lsr_x(rd, rn, sh): return 0xD3400000 | (sh << 16) | (63 << 10) | (rn << 5) | rd
 def tbnz_w(rt, bit, t):
     return lambda pc, L: 0x37000000 | (bit << 19) | ((((Asm._t(L, t) - pc) // 4) & 0x3FFF) << 5) | rt
+def and_w_ff(rd, rn): return 0x12001C00 | (rn << 5) | rd                       # and wd,wn,#0xff
+def ubfx_w(rd, rn, lsb, width): return 0x53000000 | (lsb << 16) | ((lsb + width - 1) << 10) | (rn << 5) | rd
+def orr_w_lsl(rd, rn, rm, sh): return 0x2A000000 | (rm << 16) | (sh << 10) | (rn << 5) | rd
+def scvtf_s_w(sd, wn): return 0x1E220000 | (wn << 5) | sd
+def fmul_s(sd, sn, sm): return 0x1E200800 | (sm << 16) | (sn << 5) | sd
+def fminnm_s(sd, sn, sm): return 0x1E207800 | (sm << 16) | (sn << 5) | sd
+def fmaxnm_s(sd, sn, sm): return 0x1E206800 | (sm << 16) | (sn << 5) | sd
 RET = 0xD65F03C0
 MOV_FP = 0x910003FD                                 # add x29, sp, #0
 NOP = 0xD503201F
@@ -140,6 +157,12 @@ class Asm:
         self.adrp(rd, target); self.w(add_x_i(rd, rd, target & 0xFFF))
     @staticmethod
     def _t(L, t): return L[t] if isinstance(t, str) else t
+    def ldr_s_lit(self, rt, t):
+        def f(pc, L, t=t):
+            d = self._t(L, t) - pc
+            assert d % 4 == 0 and -(1 << 20) <= d < (1 << 20)
+            return 0x1C000000 | (((d // 4) & 0x7FFFF) << 5) | rt
+        self.ref(f)
     def finish(self):
         out = []
         for i, it in enumerate(self.items):
@@ -161,6 +184,7 @@ def build():
     a.w(ldr_w(8, 19, 0)); a.ref(tbnz_w(8, 0, 'ens_done'))            # bit0 = loaded
     a.w(add_w_i(8, 8, 1)); a.w(str_w(8, 19, 0))
     a.w(movz_w(8, DEF_GRAIN)); a.w(str_w(8, 19, VAL_GRAIN))
+    a.w(movz_w(8, RD_MAX)); a.w(str_w(8, 19, VAL_RD))
     a.bl('build_table')
     # read P3Patch.ini (12 bytes: magic, grain, fps) into a stack buffer at sp+0x30
     a.adr(0, 'fname'); a.w(movz_w(1, 2)); a.bl(F_OPEN); a.cbz(0, 'ens_done')
@@ -169,8 +193,11 @@ def build():
     a.w(cmp_w_i(0, 1)); a.bcond(1, 'ens_close')
     a.w(ldr_w(8, 31, 0x30)); a.w(movz_w(9, MAGIC & 0xFFFF)); a.w(movk_w(9, MAGIC >> 16, 16))
     a.w(cmp_w(8, 9)); a.bcond(1, 'ens_close')
-    a.w(ldr_w(8, 31, 0x30 + VAL_GRAIN)); a.w(cmp_w_i(8, len(GRAIN))); a.bcond(2, 'skip_grain')   # b.hs
-    a.w(str_w(8, 19, VAL_GRAIN)); a.label('skip_grain')
+    a.w(ldr_w(8, 31, 0x30 + VAL_GRAIN))
+    a.w(and_w_ff(9, 8)); a.w(cmp_w_i(9, len(GRAIN))); a.bcond(2, 'skip_grain')   # b.hs
+    a.w(str_w(9, 19, VAL_GRAIN)); a.label('skip_grain')
+    a.w(ubfx_w(9, 8, 8, 8)); a.w(0x51000000 | (RD_MIN << 10) | (9 << 5) | 10); a.w(cmp_w_i(10, RD_MAX - RD_MIN + 1)); a.bcond(2, 'skip_rd')   # sub w10,w9,#10 ; b.hs
+    a.w(str_w(9, 19, VAL_RD)); a.label('skip_rd')
     a.w(ldr_w(8, 31, 0x38)); a.w(str_w(8, 19, FPS_OFF))
     a.label('ens_close'); a.w(mov_x(0, 20)); a.bl(F_CLOSE)
     a.label('ens_done')
@@ -189,9 +216,13 @@ def build():
         a.w(movz_w(8, ID_ROW)); a.w(str_w(8, 13, 4))
         a.adr(8, 'opt_grain'); a.w(str_x(8, 13, 8))
         a.w(add_x_i(8, 11, VAL_GRAIN)); a.w(str_x(8, 13, 16))
+        a.w(movz_w(8, 39)); a.w(str_w(8, 13, 24))                  # second new row: Render Distance (type 39 slider)
+        a.w(movz_w(8, ID_ROW2)); a.w(str_w(8, 13, 28))
+        a.w(movz_w(8, RD_DATA & 0xFFFF)); a.w(movk_w(8, RD_DATA >> 16, 16)); a.w(str_x(8, 13, 32))   # u32 data, upper half zero
+        a.w(add_x_i(8, 11, VAL_RD)); a.w(str_x(8, 13, 40))
         a.addr(9, term)
         for q in range(6):                       # end row (type 34) + the back-link row (type 1 -> parent node) that follows it
-            a.w(ldr_x(10, 9, 8 * q)); a.w(str_x(10, 13, 24 + 8 * q))
+            a.w(ldr_x(10, 9, 8 * q)); a.w(str_x(10, 13, 48 + 8 * q))
     a.label('bt_ret'); a.w(RET)
 
     # ======================= init_array constructor: build the table before anything runs =======================
@@ -212,7 +243,7 @@ def build():
     a.b('sv_fps')
     a.label('sv_live'); a.addr(8, FPS_IDX); a.w(ldr_w(0, 8, 0)); a.bl(FPS_GET)
     a.label('sv_fps'); a.w(str_w(0, 31, 0x28)); a.w(str_w(0, 19, FPS_OFF))
-    a.w(ldr_w(8, 19, VAL_GRAIN)); a.w(str_w(8, 31, 0x20 + VAL_GRAIN))
+    a.w(ldr_w(8, 19, VAL_GRAIN)); a.w(ldr_w(9, 19, VAL_RD)); a.w(orr_w_lsl(8, 8, 9, 8)); a.w(str_w(8, 31, 0x20 + VAL_GRAIN))
     a.adr(0, 'fname'); a.w(movz_w(1, 3)); a.bl(F_OPEN); a.cbz(0, 'sv_done')
     a.w(mov_x(20, 0)); a.w(add_x_i(1, 31, 0x20)); a.w(movz_w(2, 12)); a.bl(F_WRITE)
     a.w(mov_x(0, 20)); a.bl(F_CLOSE)
@@ -256,6 +287,20 @@ def build():
     a.w(ldp_off(0, 1, 31, 0x10)); a.w(ldp_off(2, 3, 31, 0x20)); a.w(ldp_post(29, 30, 31, 0x50))
     a.b(PLT_CREATE_SHADER)
 
+    # ======================= hook: perspective projection builder entry (RENDER DISTANCE) =======================
+    a.label('h_proj')
+    a.addr(9, BSS)
+    a.w(ldr_w(10, 9, VAL_RD))                                 # w10 = percent (0 before the first load = off)
+    a.w(0x51000000 | (RD_MIN << 10) | (10 << 5) | 11); a.w(cmp_w_i(11, RD_MAX - RD_MIN)); a.bcond(2, 'hp_done')   # sub w11,w10,#10 ; <10 or >=100: leave alone
+    a.w(scvtf_s_w(4, 10))                                     # s4 = pct
+    a.ldr_s_lit(5, 'c_50000'); a.w(fminnm_s(5, 3, 5))         # s5 = min(far, 50000)
+    a.w(fmul_s(5, 5, 4)); a.ldr_s_lit(4, 'c_001'); a.w(fmul_s(5, 5, 4))   # s5 = that * pct / 100
+    a.ldr_s_lit(4, 'c_3000'); a.w(fmaxnm_s(5, 5, 4))          # floor 3000
+    a.w(fminnm_s(3, 3, 5))                                    # far = min(far, s5): never raised
+    a.label('hp_done')
+    a.w(PROJ_FIRST)                                           # displaced first instruction
+    a.b(PROJ_FN + 4)
+
     # ======================= hook: phrase lookup =======================
     a.label('h_phrase')
     a.w(0x51151C09)                                      # sub w9,w0,#0x547   (displaced original instruction)
@@ -277,11 +322,16 @@ def build():
     for k in range(len(GRAIN)): a.w(ID_OPT + k)
     a.w(0xFFFFFFFF)
     while (a.pc & 15): a.w(0)
+    a.label('c_50000'); a.w(f32bits(50000.0))
+    a.label('c_001'); a.w(f32bits(0.01))
+    a.label('c_3000'); a.w(f32bits(3000.0))
+    while (a.pc & 15): a.w(0)
     a.label('strtab')
     ent = [b''] * 0x40
     ent[0] = b'120'
     ent[ID_ROW - 0x2000] = ROW_NAME.encode()
     for k, s in enumerate(GRAIN): ent[ID_OPT - 0x2000 + k] = s.encode()
+    ent[ID_ROW2 - 0x2000] = ROW2_NAME.encode()
     blob = b''
     for s in ent:
         assert len(s) <= 15, s
@@ -316,6 +366,7 @@ CFG304 = dict(
     F_OPEN=0x1150e8, F_READ=0x115410, F_WRITE=0x117c3c, F_CLOSE=0x115438,
     CTOR0_SLOT=0x5ca630,
     FPS_LOAD_CALL=0x37dd2c, FPS_FN=0x180918, FPS_IDX=0x42720e0, FPS_GET=0x1808bc,
+    PROJ_FN=0x17c2c0,
 )
 CFG303 = dict(
     CAVE=CAVE, BSS_OLD_END=BSS_OLD_END, MEMSZ_OLD=0x4da8a58,
@@ -326,6 +377,7 @@ CFG303 = dict(
     F_OPEN=F_OPEN, F_READ=F_READ, F_WRITE=F_WRITE, F_CLOSE=F_CLOSE,
     CTOR0_SLOT=0x5c92d0,
     FPS_LOAD_CALL=FPS_LOAD_CALL, FPS_FN=FPS_FN, FPS_IDX=FPS_IDX, FPS_GET=FPS_GET,
+    PROJ_FN=0x17bd28,
 )
 
 
@@ -349,7 +401,7 @@ def use_version(d):
     raise AssertionError('unsupported libpayback3.so (not v3.0.3 / v3.0.4)')
 
 
-PARTS = int(os.environ.get('P3_MENU_PARTS', '1f'), 16)   # 1 row+table, 2 phrase hook, 4 shader hook (S sentinel), 10 save/load
+PARTS = int(os.environ.get('P3_MENU_PARTS', '3f'), 16)   # 1 row+table, 2 phrase hook, 4 shader hook (S sentinel), 10 save/load, 20 render distance (projection hook)
 
 
 def patch_so(data):
@@ -364,6 +416,7 @@ def patch_so(data):
     assert w(d, FPS_LOAD_CALL) == bl_(FPS_LOAD_CALL, FPS_FN), 'fps load call changed'
     assert w(d, OLD_TERM + DATA_DELTA) == 34 and w(d, OLD_TABLE + 24 + DATA_DELTA) == 35
     assert w(d, OLD_TERM + 24 + DATA_DELTA) == 1 and struct.unpack_from('<Q', d, OLD_TERM + 32 + DATA_DELTA)[0] == BACKLINK, 'back-link row changed'
+    assert w(d, PROJ_FN) == PROJ_FIRST and d[PROJ_FN + 4:PROJ_FN + 4 + len(PROJ_SIG)] == PROJ_SIG, 'projection fn changed'
     nt = struct.unpack_from('<IIQQQQQQ', d, PHDR_NOTE)
     assert nt[0] == 4 and nt[2] == 0x238 and nt[5] == 0xbc, 'phdr #8 is not the PT_NOTE we expect'
     words, L = build()
@@ -380,6 +433,8 @@ def patch_so(data):
         for c in SHADER_CALLS: put(d, c, bl_(c, L['h_shader']))
     if PARTS & 0x02:
         put(d, LOOKUP, b_(LOOKUP, L['h_phrase']))
+    if PARTS & 0x20:
+        put(d, PROJ_FN, b_(PROJ_FN, L['h_proj']))
     if PARTS & 0x01:
         assert struct.unpack_from('<Q', d, CTOR0_FILEOFF)[0] == CTOR0_ORIG, 'init_array[0] changed'
         struct.pack_into('<Q', d, CTOR0_FILEOFF, L['h_ctor'])
@@ -398,7 +453,7 @@ def patch_apk(apk):
             data = zi.read(info.filename)
             if info.filename == LIB:
                 data = patch_so(data)
-                print('patched', LIB, 'Graphics row: REMOVE GRAIN')
+                print('patched', LIB, 'Graphics rows: REMOVE GRAIN, RENDER DISTANCE')
             zo.writestr(info, data, compress_type=info.compress_type)
     os.replace(out, apk)
 
