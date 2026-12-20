@@ -9,6 +9,9 @@ switches them off:
   * Tonemap*: stochastic motion-blur dither   (noise - 0.5) * motion         -> (noise - 0.5) * motion * S
   * Light_Directional*: ShadowNoise() (PCG hash) and the screen-space contact-shadow jitter
   * IndirectPass_comp*: the blue-noise texel that seeds the indirect-light rays and the 8-bit dither
+  * Light_Spot_*: the screen-space shadow ray start jitter (headlight shadows), Fract(... + frame)
+  * FogLight*: the sub-cell ray jitter of the headlight fog (hash of fragCoord + frame)
+  * Env/ObjAlphaTest*, EnvUndergrowth*, EnvTreeImposter*: the per-pixel front/back lighting pick of leaves, Fract(... + frame)
 Each noise value x becomes  x*S + C*(1-S)  (C = a fixed mid value): S = 1.0 is bit-exact the original shader, S = 0.0 is
 a constant, i.e. no noise at all. No extra texture reads, a few ALU ops per pixel.
 
@@ -190,6 +193,83 @@ def patch_indirect_noise(blob):
     return struct.pack('<%dI' % len(w), *w)
 
 
+FRAME_NOISE_PREFIXES = ('Light_Spot', 'EnvAlphaTest_frag', 'EnvTreeImposter_frag', 'EnvUndergrowth_frag', 'ObjAlphaTestWind_frag')
+FOG_PREFIXES = ('FogLight_frag', 'FogLightShadowed_frag')
+
+
+def is_fract(w, i, op, n):
+    return op == 12 and n == 6 and w[i+4] == 10
+
+
+def patch_frame_fract(blob):
+    """Per-frame fract() noise that picks a threshold or a jitter amount, in the spot-light shaders (screen-space
+    shadow ray start) and the foliage shaders (front / back lighting pick per pixel):
+      * IGN form:  Fract(52.98 * Fract(dot(fragCoord, k)) + frame)
+      * R2 form:   Fract(0.7549 * y + 0.5698 * x + frame + 1.618)
+    The Fract result r becomes  r*S + 0.5*(1-S):  S = 1.0 is the original shader, S = 0.0 a fixed 0.5 (no noise)."""
+    if not RUNTIME and not BAKED_REMOVE: return blob
+    w = words(blob)
+    f32 = f32_id(w)
+    r2 = next((w[i+2] for i, op, n in insns(w) if op == 43 and n == 4 and w[i+1] == f32 and w[i+3] == f32bits(0.754877687)), None)
+    ign = next((w[i+2] for i, op, n in insns(w) if op == 43 and n == 4 and w[i+1] == f32 and w[i+3] == f32bits(52.9829178)), None)
+    if not r2 and not ign: return blob
+    c_half = const_f32_bits(w, f32bits(0.5))
+    S, one = grain_consts(w)
+    ins = list(insns(w))
+    targets = set()
+    for k, (i, op, n) in enumerate(ins):
+        if op != OP_FMUL or n != 5: continue
+        if ign and ign in w[i+3:i+5]:
+            m = w[i+2]
+            for j in range(k+1, min(k+5, len(ins))):
+                ji, jop, jn = ins[j]
+                if jop == OP_FADD and jn == 5 and m in w[ji+3:ji+5]:
+                    if j+1 < len(ins) and is_fract(w, *ins[j+1]) and w[ins[j+1][0]+5] == w[ji+2]:
+                        targets.add(ins[j+1][0])
+                    break
+        if r2 and r2 in w[i+3:i+5]:
+            for j in range(k+1, min(k+16, len(ins))):
+                if is_fract(w, *ins[j]):
+                    fi = ins[j][0]
+                    prev = ins[j-1]
+                    if prev[1] == OP_FADD and w[prev[0]+2] == w[fi+5]:
+                        targets.add(fi)
+                    break
+    if not targets: return blob
+    edits = []
+    for fi in sorted(targets):
+        ty, rid = w[fi+1], w[fi+2]
+        assert ty == f32
+        tmp, = alloc(w)
+        edits.append((fi, 6, [w[fi], ty, tmp] + w[fi+3:fi+6] + blend(w, f32, OP_FMUL, tmp, c_half, rid, S, one)))
+    apply_edits(w, edits)
+    return struct.pack('<%dI' % len(w), *w)
+
+
+def patch_fog_jitter(blob):
+    """Fog-light shaders: a hash of fragCoord + frame gives a sub-cell jitter in [0,1) (VectorTimesScalar by 2^-24)
+    for the fog ray direction. The jitter j becomes  j*S + 0.5*(1-S)."""
+    if not RUNTIME and not BAKED_REMOVE: return blob
+    w = words(blob)
+    f32 = f32_id(w)
+    kbits = f32bits(5.96046448e-08)
+    kid = next((w[i+2] for i, op, n in insns(w) if op == 43 and n == 4 and w[i+1] == f32 and w[i+3] == kbits), None)
+    if not kid: return blob
+    v2 = next((w[i+1] for i, op, n in insns(w) if op == 23 and w[i+2] == f32 and w[i+3] == 2), None)
+    assert v2, 'vec2 float type not found'
+    hits = [i for i, op, n in insns(w) if op == OP_VTS and n == 5 and w[i+1] == v2 and w[i+4] == kid]
+    assert len(hits) == 1, 'expected one fog jitter scale, got %d' % len(hits)
+    c_half = const_f32_bits(w, f32bits(0.5))
+    S, one = grain_consts(w)
+    cv, = alloc(w)
+    w[first_function(w):first_function(w)] = I(44, v2, cv, c_half, c_half)
+    h = next(i for i, op, n in insns(w) if op == OP_VTS and n == 5 and w[i+1] == v2 and w[i+4] == kid)
+    rid = w[h+2]
+    tmp, = alloc(w)
+    w[h:h+5] = [w[h], v2, tmp, w[h+3], w[h+4]] + blend(w, v2, OP_VTS, tmp, cv, rid, S, one)
+    return struct.pack('<%dI' % len(w), *w)
+
+
 PATCHES = {
     'TonemapLens_frag.spv': patch_motion_noise,
     'TonemapLens_frag_EDR.spv': patch_motion_noise,
@@ -211,7 +291,7 @@ def main(path):
         ent.append([no, off, sz, nm])
     order = sorted(range(cnt), key=lambda k: ent[k][1])
     base = ent[order[0]][1]
-    blobs = {}; done = set(); n_light = n_ind = 0
+    blobs = {}; done = set(); n_light = n_ind = n_frame = n_fog = 0
     for k in order:
         no, off, sz, nm = ent[k]
         b = d[off:off+sz]
@@ -219,6 +299,15 @@ def main(path):
             b = PATCHES[nm](b); done.add(nm); print('patched', nm, sz, '->', len(b))
         if nm.startswith('IndirectPass_comp'):
             b = patch_indirect_noise(b); n_ind += 1; print('indirect', nm, sz, '->', len(b))
+        if nm.endswith('_frag.spv') or '_frag_' in nm:
+            if nm.startswith(FRAME_NOISE_PREFIXES):
+                nb = patch_frame_fract(b)
+                if nb is not b: n_frame += 1; print('frame noise', nm, len(b), '->', len(nb))
+                b = nb
+            elif nm.startswith(FOG_PREFIXES):
+                nb = patch_fog_jitter(b)
+                if nb is not b: n_fog += 1; print('fog jitter', nm, len(b), '->', len(nb))
+                b = nb
         if nm.endswith('.spv') and nm not in PATCHES and nm.startswith('Light'):
             nb = patch_shadow_noise(b)
             if nb is not b: n_light += 1; print('shadow', nm, len(b), '->', len(nb))
@@ -226,6 +315,8 @@ def main(path):
         blobs[k] = b
     assert done == set(PATCHES), 'missing: %s' % (set(PATCHES) - done)
     assert n_ind == 8, 'expected 8 IndirectPass modules, got %d' % n_ind
+    assert n_frame >= 20, 'expected the spot-light and foliage modules to be patched, got %d' % n_frame
+    assert n_fog >= 4, 'expected the fog-light modules to be patched, got %d' % n_fog
     assert n_light >= 30, 'expected the directional light modules to be patched, got %d' % n_light
     out = bytearray(d[:base]); pos = base
     for k in order:
