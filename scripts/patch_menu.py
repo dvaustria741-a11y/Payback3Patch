@@ -14,6 +14,7 @@ New row (a type-35 cycler like the existing ones):  REMOVE GRAIN  (Off / On).
   * Row/value labels use phrase ids 0x2000.. served by a hook on the phrase lookup (0x2fc988); supersedes
     the small "120" hook from patch_fps.py (the "120" string is in the new table too).
 All code goes in a new R+X PT_LOAD (the unused PT_NOTE header re-used, bytes appended to the file). Sites verified for v3.0.3 (versionCode 20) and v3.0.4 (versionCode 22).
+SHARP IMAGE row (third new row, after RENDER DISTANCE): a type-35 Off / On cycler (same labels as REMOVE GRAIN). Its value (0 / 1) is kept in the third byte of the grain word of P3Patch.ini. The shader hook also replaces a second sentinel float (SENT_SHARP, written by patch_shaders.py into the Tonemap shaders) with the sharpen strength: 0.0 = Off (shaders behave exactly as before), 1.2 = On.
 RENDER DISTANCE row (second new row, after REMOVE GRAIN): a type-39 slider 25..100 % (step 1, default 100, an int at the row's value pointer, same as Resolution (%)), applies live. Same idea as the AdarshMPro mod: a hook on
   the entry of the perspective-projection builder (fn with the `far < 50000` assert) scales the far plane: far' = min(far, max(min(far,50000)*pct/100, 10000)),
   so it never raises the far plane. The percent is stored in the second byte of the grain word of P3Patch.ini (0 / out of range = 100) (older files stay valid).
@@ -36,7 +37,7 @@ BSS_OLD_END = 0x537AE58          # p_vaddr 0x5d2400 + p_memsz 0x4da8a58
 # The back-link row sits right after the end row in the original data; the menu code follows it when the page opens,
 # so it MUST be copied too (a zero row there = null parent = crash when opening Graphics).
 # .bss is extended by one page (only p_memsz of the .bss PT_LOAD changes) so the table never crosses the segment end.
-NROWS = 17                       # header + 12 old rows + REMOVE GRAIN + RENDER DISTANCE + end row + back-link row
+NROWS = 18                       # header + 12 old rows + REMOVE GRAIN + RENDER DISTANCE + SHARP IMAGE + end row + back-link row
 BSS = BSS_OLD_END
 BSS_TABLE = BSS + 0x10
 MEMSZ_ADD = 0x1000
@@ -78,6 +79,12 @@ ID_ROW2 = 0x2002
 ROW_NAME = 'REMOVE GRAIN'
 VAL_GRAIN = 4                    # offset of the row value (u32 index) in the data header
 VAL_RD = 8                       # RENDER DISTANCE row value (u32 index) in the data header
+VAL_SHARP = 12                   # SHARP IMAGE row value (u32 index 0 / 1) in the data header (stored in the third byte of the grain word of P3Patch.ini)
+SENT_SHARP = 0x7F8AB002          # NaN-pattern sentinel float (sharpen strength) written by patch_shaders.py (P3_RUNTIME=1)
+SHARP = ['Off', 'On']
+SHARP_S = [0.0, 1.2]             # strength K per index (0.0 = shaders do exactly what they did before)
+ID_ROW3 = 0x2003
+ROW3_NAME = 'SHARP IMAGE'
 ROW2_NAME = 'Render Distance'
 RD_MIN, RD_MAX = 25, 100   # 25% of the 40000 far plane = 10000: the sky dome (~4.2km) and the sun must stay inside it
 RD_DATA = 1 | (RD_MAX << 8) | (RD_MIN << 16) | (RD_MAX << 24)   # slider data: step, max, min, default (same layout as the Resolution (%) row)
@@ -209,6 +216,8 @@ def build():
     a.w(str_w(9, 19, VAL_GRAIN)); a.label('skip_grain')
     a.w(ubfx_w(9, 8, 8, 8)); a.w(0x51000000 | (RD_MIN << 10) | (9 << 5) | 10); a.w(cmp_w_i(10, RD_MAX - RD_MIN + 1)); a.bcond(2, 'skip_rd')   # sub w10,w9,#10 ; b.hs
     a.w(str_w(9, 19, VAL_RD)); a.label('skip_rd')
+    a.w(ubfx_w(9, 8, 16, 8)); a.w(cmp_w_i(9, len(SHARP))); a.bcond(2, 'skip_sharp')   # b.hs
+    a.w(str_w(9, 19, VAL_SHARP)); a.label('skip_sharp')
     a.w(ldr_w(8, 31, 0x38)); a.w(str_w(8, 19, FPS_OFF))
     a.label('ens_close'); a.w(mov_x(0, 20)); a.bl(F_CLOSE)
     a.label('ens_done')
@@ -231,9 +240,13 @@ def build():
         a.w(movz_w(8, ID_ROW2)); a.w(str_w(8, 13, 28))
         a.w(movz_w(8, RD_DATA & 0xFFFF)); a.w(movk_w(8, RD_DATA >> 16, 16)); a.w(str_x(8, 13, 32))   # u32 data, upper half zero
         a.w(add_x_i(8, 11, VAL_RD)); a.w(str_x(8, 13, 40))
+        a.w(movz_w(8, 35)); a.w(str_w(8, 13, 48))                  # third new row: SHARP IMAGE (type 35 cycler, same Off / On labels)
+        a.w(movz_w(8, ID_ROW3)); a.w(str_w(8, 13, 52))
+        a.adr(8, 'opt_grain'); a.w(str_x(8, 13, 56))
+        a.w(add_x_i(8, 11, VAL_SHARP)); a.w(str_x(8, 13, 64))
         a.addr(9, term)
         for q in range(6):                       # end row (type 34) + the back-link row (type 1 -> parent node) that follows it
-            a.w(ldr_x(10, 9, 8 * q)); a.w(str_x(10, 13, 48 + 8 * q))
+            a.w(ldr_x(10, 9, 8 * q)); a.w(str_x(10, 13, 72 + 8 * q))
     a.label('bt_ret'); a.w(RET)
 
     # ======================= init_array constructor: build the table before anything runs =======================
@@ -254,7 +267,8 @@ def build():
     a.b('sv_fps')
     a.label('sv_live'); a.addr(8, FPS_IDX); a.w(ldr_w(0, 8, 0)); a.bl(FPS_GET)
     a.label('sv_fps'); a.w(str_w(0, 31, 0x28)); a.w(str_w(0, 19, FPS_OFF))
-    a.w(ldr_w(8, 19, VAL_GRAIN)); a.w(ldr_w(9, 19, VAL_RD)); a.w(orr_w_lsl(8, 8, 9, 8)); a.w(str_w(8, 31, 0x20 + VAL_GRAIN))
+    a.w(ldr_w(8, 19, VAL_GRAIN)); a.w(ldr_w(9, 19, VAL_RD)); a.w(orr_w_lsl(8, 8, 9, 8))
+    a.w(ldr_w(9, 19, VAL_SHARP)); a.w(orr_w_lsl(8, 8, 9, 16)); a.w(str_w(8, 31, 0x20 + VAL_GRAIN))
     a.adr(0, 'fname'); a.w(movz_w(1, 3)); a.bl(F_OPEN); a.cbz(0, 'sv_done')
     a.w(mov_x(20, 0)); a.w(add_x_i(1, 31, 0x20)); a.w(movz_w(2, 12)); a.bl(F_WRITE)
     a.w(mov_x(0, 20)); a.bl(F_CLOSE)
@@ -290,9 +304,12 @@ def build():
     a.addr(11, BSS)
     a.w(ldr_w(12, 11, VAL_GRAIN)); a.adr(13, 'tab_grain'); a.w(ldr_w_reg_lsl2(12, 13, 12))   # w12 = S for the chosen index
     a.w(movz_w(14, SENT_GRAIN & 0xFFFF)); a.w(movk_w(14, SENT_GRAIN >> 16, 16))
+    a.w(ldr_w(13, 11, VAL_SHARP)); a.adr(15, 'tab_sharp'); a.w(ldr_w_reg_lsl2(13, 15, 13))   # w13 = sharpen strength for the chosen index
+    a.w(movz_w(17, SENT_SHARP & 0xFFFF)); a.w(movk_w(17, SENT_SHARP >> 16, 16))
     a.label('hs_loop')
     a.w(ldr_w_post(16, 9, 4))
-    a.w(cmp_w(16, 14)); a.bcond(1, 'hs_next'); a.w(stur_w(12, 9, -4))
+    a.w(cmp_w(16, 14)); a.bcond(1, 'hs_chk2'); a.w(stur_w(12, 9, -4)); a.b('hs_next')
+    a.label('hs_chk2'); a.w(cmp_w(16, 17)); a.bcond(1, 'hs_next'); a.w(stur_w(13, 9, -4))
     a.label('hs_next'); a.w(subs_x_i(10, 10, 1)); a.bcond(1, 'hs_loop')
     a.label('hs_done')
     a.w(ldp_off(0, 1, 31, 0x10)); a.w(ldp_off(2, 3, 31, 0x20)); a.w(ldp_post(29, 30, 31, 0x50))
@@ -353,6 +370,9 @@ def build():
     a.label('tab_grain')
     for v in GRAIN_S: a.w(f32bits(v))
     while (a.pc & 15): a.w(0)
+    a.label('tab_sharp')
+    for v in SHARP_S: a.w(f32bits(v))
+    while (a.pc & 15): a.w(0)
     a.label('opt_grain')
     for k in range(len(GRAIN)): a.w(ID_OPT + k)
     a.w(0xFFFFFFFF)
@@ -370,6 +390,7 @@ def build():
     ent[ID_ROW - 0x2000] = ROW_NAME.encode()
     for k, s in enumerate(GRAIN): ent[ID_OPT - 0x2000 + k] = s.encode()
     ent[ID_ROW2 - 0x2000] = ROW2_NAME.encode()
+    ent[ID_ROW3 - 0x2000] = ROW3_NAME.encode()
     blob = b''
     for s in ent:
         assert len(s) <= 15, s
@@ -495,7 +516,7 @@ def patch_apk(apk):
             data = zi.read(info.filename)
             if info.filename == LIB:
                 data = patch_so(data)
-                print('patched', LIB, 'Graphics rows: REMOVE GRAIN, RENDER DISTANCE')
+                print('patched', LIB, 'Graphics rows: REMOVE GRAIN, RENDER DISTANCE, SHARP IMAGE')
             zo.writestr(info, data, compress_type=info.compress_type)
     os.replace(out, apk)
 

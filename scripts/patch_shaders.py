@@ -28,8 +28,11 @@ import lzma, os, struct, sys
 RUNTIME = os.environ.get('P3_RUNTIME', '1') != '0' and (int(os.environ.get('P3_MENU_PARTS', '1f'), 16) & 4) != 0
 SENT_GRAIN = 0x7F8AB001          # NaN-pattern float written by the shader patches, replaced at run time by patch_menu.py
 BAKED_REMOVE = os.environ.get('P3_REMOVE_GRAIN', '1') != '0'
+SENT_SHARP = 0x7F8AB002          # NaN-pattern float: sharpen strength, replaced at run time by patch_menu.py (0.0 = Off)
+BAKED_SHARP = float(os.environ.get('P3_SHARP', '0'))      # P3_RUNTIME=0 only: baked strength (0 = shaders untouched)
 
 OP_FADD, OP_FSUB, OP_FMUL, OP_VTS = 129, 131, 133, 142
+OP_SAMPLE, OP_VSHUF, OP_DPDX, OP_DPDY, OP_EXTINST = 87, 79, 207, 208, 12
 
 
 def f32bits(x): return struct.unpack('<I', struct.pack('<f', x))[0]
@@ -303,11 +306,66 @@ def patch_fog_scatter_noise(blob):
     return struct.pack('<%dI' % len(w), *w)
 
 
+def patch_sharp(blob):
+    """SHARP IMAGE: the Tonemap shaders read the scene colour as 0.9 * scene + 0.1 * glare. The scene sample c gets a
+    4-tap unsharp mask whose result is clamped to the min / max of the 5 taps (no halos, no new colours):
+        out = clamp(c + K * (c - avg4), min5, max5)         K = SENT_SHARP, 0.0 = Off (out == c exactly)
+    The taps are one pixel away along screen x / y (the sample coordinate's own derivatives)."""
+    runtime = RUNTIME
+    if not runtime and BAKED_SHARP == 0: return blob
+    w = words(blob)
+    f32 = f32_id(w)
+    c09 = next((w[i+2] for i, op, n in insns(w) if op == 43 and n == 4 and w[i+1] == f32 and w[i+3] == f32bits(0.899999976)), None)
+    glsl = next((w[i+1] for i, op, n in insns(w) if op == 11 and bytes(struct.pack('<%dI' % (n-2), *w[i+2:i+n])).startswith(b'GLSL.std.450')), None)
+    v2 = next((w[i+1] for i, op, n in insns(w) if op == 23 and w[i+2] == f32 and w[i+3] == 2), None)
+    if not (c09 and glsl and v2): return blob
+    K = const_f32_bits(w, SENT_SHARP if runtime else f32bits(BAKED_SHARP))
+    c025 = const_f32_bits(w, f32bits(0.25))
+    ins = list(insns(w))
+    hit = None
+    for k, (i, op, n) in enumerate(ins):
+        if op != OP_SAMPLE or n != 5: continue
+        r = w[i+2]
+        for j in range(k+1, min(k+4, len(ins))):
+            ji, jop, jn = ins[j]
+            if jop == OP_VSHUF and w[ji+3] == r:
+                sh = w[ji+2]
+                if any(o == OP_VTS and w[x+3] == sh and w[x+4] == c09 for (x, o, m) in ins[j+1:j+4]):
+                    hit = i
+                    break
+        if hit: break
+    assert hit, 'scene sample (x0.9) not found'
+    i = hit
+    ty, rid, img, coord = w[i+1], w[i+2], w[i+3], w[i+4]
+    assert any(op == 23 and w[q+1] == ty and w[q+2] == f32 and w[q+3] == 4 for q, op, n in insns(w)), 'scene sample is not a float vec4'
+    ids = alloc(w, 30)
+    (c0, dx, dy, p1, p2, p3, p4, s1, s2, s3, s4, a1, a2, a3, av, d, ds, sh, m1, m2, m3, m4, n1, n2, n3, n4, lo, hi, t1, t2) = ids
+    new = []
+    new += I(OP_SAMPLE, ty, c0, img, coord)
+    new += I(OP_DPDX, v2, dx, coord) + I(OP_DPDY, v2, dy, coord)
+    new += I(OP_FADD, v2, p1, coord, dx) + I(OP_FSUB, v2, p2, coord, dx)
+    new += I(OP_FADD, v2, p3, coord, dy) + I(OP_FSUB, v2, p4, coord, dy)
+    for pid, sid in ((p1, s1), (p2, s2), (p3, s3), (p4, s4)):
+        new += I(OP_SAMPLE, ty, sid, img, pid)
+    new += I(OP_FADD, ty, a1, s1, s2) + I(OP_FADD, ty, a2, s3, s4) + I(OP_FADD, ty, a3, a1, a2)
+    new += I(OP_VTS, ty, av, a3, c025)
+    new += I(OP_FSUB, ty, d, c0, av) + I(OP_VTS, ty, ds, d, K) + I(OP_FADD, ty, sh, c0, ds)
+    new += I(OP_EXTINST, ty, m1, glsl, 37, c0, s1) + I(OP_EXTINST, ty, m2, glsl, 37, s2, s3) + I(OP_EXTINST, ty, m3, glsl, 37, m1, m2) + I(OP_EXTINST, ty, lo, glsl, 37, m3, s4)
+    new += I(OP_EXTINST, ty, n1, glsl, 40, c0, s1) + I(OP_EXTINST, ty, n2, glsl, 40, s2, s3) + I(OP_EXTINST, ty, n3, glsl, 40, n1, n2) + I(OP_EXTINST, ty, hi, glsl, 40, n3, s4)
+    new += I(OP_EXTINST, ty, t1, glsl, 37, sh, hi) + I(OP_EXTINST, ty, rid, glsl, 40, t1, lo)
+    w[i:i+5] = new
+    return struct.pack('<%dI' % len(w), *w)
+
+
+def patch_tonemap(blob):
+    return patch_sharp(patch_motion_noise(blob))
+
+
 PATCHES = {
-    'TonemapLens_frag.spv': patch_motion_noise,
-    'TonemapLens_frag_EDR.spv': patch_motion_noise,
-    'TonemapLens_frag_Opt.spv': patch_motion_noise,
-    'Tonemap_frag_Opt.spv': patch_motion_noise,
+    'TonemapLens_frag.spv': patch_tonemap,
+    'TonemapLens_frag_EDR.spv': patch_tonemap,
+    'TonemapLens_frag_Opt.spv': patch_tonemap,
+    'Tonemap_frag_Opt.spv': patch_tonemap,
 }
 
 
