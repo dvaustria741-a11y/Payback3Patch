@@ -358,11 +358,45 @@ def patch_sharp(blob):
     return struct.pack('<%dI' % len(w), *w)
 
 
+def patch_taa_clip(blob):
+    """SHARP IMAGE, part 2: the TAA pass clamps the (reprojected) history colour into an ellipsoid  mean +- sigma  built from the
+    half-resolution neighbourhood:  d = hist - mean;  if |d / sigma|^2 > 1  hist = mean + d / |d / sigma|.  That clamp throws away
+    every detail finer than the half-res neighbourhood, which is the soft look. Here sigma is multiplied by R = 1 + 0.75 * K
+    (K = SENT_SHARP: 0.0 = Off -> R = 1.0, the stock shader exactly; 2.0 = On -> R = 2.5). A wider box keeps more history detail
+    (slightly more trailing on fast motion). No extra texture reads, three ALU ops per pixel."""
+    runtime = RUNTIME
+    if not runtime and BAKED_SHARP == 0: return blob
+    w = words(blob)
+    f32 = f32_id(w)
+    v3 = next((w[i+1] for i, op, n in insns(w) if op == 23 and w[i+2] == f32 and w[i+3] == 3), None)
+    if v3 is None: return blob
+    K = const_f32_bits(w, SENT_SHARP if runtime else f32bits(BAKED_SHARP))
+    c075 = const_f32_bits(w, f32bits(0.75))
+    c1 = const_f32_bits(w, f32bits(1.0))
+    ins = list(insns(w))
+    hit = None
+    for k in range(len(ins) - 1):
+        i, op, n = ins[k]
+        j, op2, n2 = ins[k+1]
+        # %q = OpFDiv v3 %num %sigma ; %d = OpDot float %q %q
+        if op == 136 and n == 5 and w[i+1] == v3 and op2 == 148 and w[j+3] == w[i+2] and w[j+4] == w[i+2]:
+            hit = i; break
+    if hit is None: return blob
+    i = hit
+    sigma = w[i+4]
+    r1, r, sg = alloc(w, 3)
+    new = I(OP_FMUL, f32, r1, K, c075) + I(OP_FADD, f32, r, c1, r1) + I(OP_VTS, v3, sg, sigma, r)
+    w[i+4] = sg
+    w[i:i] = new
+    return struct.pack('<%dI' % len(w), *w)
+
+
 def patch_tonemap(blob):
     return patch_sharp(patch_motion_noise(blob))
 
 
 PATCHES = {
+    'TAA_frag_Opt.spv': patch_taa_clip,
     'TonemapLens_frag.spv': patch_tonemap,
     'TonemapLens_frag_EDR.spv': patch_tonemap,
     'TonemapLens_frag_Opt.spv': patch_tonemap,
