@@ -234,10 +234,10 @@ common:
     ldr s1, [sp, #60]
     mov w0, #0x2a2
     CALL 0x24d374
-    movz x8, #0xc498
+    movz x8, #0xc4dc
     movk x8, #0x537, lsl #16
     add x8, x27, x8
-    ldrb w9, [x8]
+    ldr w9, [x8]
     cbz w9, 9f
     ldr w1, [sp, #24]
     ldr s0, [sp, #56]
@@ -303,23 +303,36 @@ scope_proj_tail:
 .endm
 .balign 16
 probe_start:
-    stp x29, x30, [sp, #-32]!
+    stp x29, x30, [sp, #-48]!
     mov x29, sp
-    str x19, [sp, #16]
+    stp x19, x21, [sp, #16]
     PSTATE x19
     ldr w8, [x19, #4]
     cbnz w8, 9f
+    mov w21, wzr
+    adr x0, path_dl
+    adr x1, str_wb
+    CALL 0x5b39b0
+    cbnz x0, 8f
+    mov w21, #1
+    adr x0, path_ext
+    adr x1, str_wb
+    CALL 0x5b39b0
+    cbnz x0, 8f
+    mov w21, #2
     adr x0, probe_name
     mov w1, #3
     CALL 0x1150e8
     cbz x0, 9f
+8:
+    str w21, [x19, #16]
     str x0, [x19, #8]
     str wzr, [x19]
     mov w8, #1
     str w8, [x19, #4]
 9:
-    ldr x19, [sp, #16]
-    ldp x29, x30, [sp], #32
+    ldp x19, x21, [sp, #16]
+    ldp x29, x30, [sp], #48
     ret
 .balign 16
 probe_step:
@@ -347,6 +360,8 @@ probe_step:
     str w9, [sp, #8]
     cmp x13, #0
     cset w10, ne
+    ldr w11, [x19, #16]
+    orr w10, w10, w11, lsl #8
     str w10, [sp, #12]
     mov x0, sp
     mov x1, #16
@@ -379,6 +394,12 @@ probe_step:
     ret
 probe_name:
     .asciz "P3Probe.bin"
+str_wb:
+    .asciz "wb"
+path_dl:
+    .asciz "/storage/emulated/0/Download/P3Probe.bin"
+path_ext:
+    .asciz "/storage/emulated/0/Android/data/net.apex_designs.pb3/files/P3Probe.bin"
 .balign 16
 cfg_vaddr:
     .word 0
