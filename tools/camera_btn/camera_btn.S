@@ -108,6 +108,7 @@ common:
     ldrb w9, [x8]
     cbz w9, 1f
     strb wzr, [x8]
+    strb wzr, [x8, #0x40]
     b 9f
 1:
     mov w0, #0x1a2
@@ -158,6 +159,75 @@ common:
     ldr s1, [sp, #32]
     mov w0, #0x1a4
     CALL 0x24d374
+    // ---- Scope button: right of the camera button, own glyph 0x2a2 (stock Shoot crosshair rect, see patch_glyphs.py) ----
+    mov w0, #0x2a2
+    CALL 0x24da1c
+    str s0, [sp, #48]
+    mov w0, #0x2a2
+    CALL 0x24da40
+    str s0, [sp, #52]
+    ldr s1, [sp, #36]
+    fmov s2, #1.75000000
+    ldr s0, [sp, #40]
+    fmadd s0, s1, s2, s0
+    ldr s3, [sp, #48]
+    fmov s4, #-0.50000000
+    fmadd s0, s3, s4, s0
+    str s0, [sp, #56]
+    ldr s1, [sp, #44]
+    ldr s2, [sp, #32]
+    fmov s5, #0.50000000
+    fmadd s2, s1, s5, s2
+    ldr s3, [sp, #52]
+    fmadd s2, s3, s4, s2
+    str s2, [sp, #60]
+    movz x8, #0xa9e0
+    movk x8, #0x5c, lsl #16
+    add x8, x27, x8
+    ldr x8, [x8]
+    ldr w9, [x8]
+    cbz w9, 4f
+    ldr s0, [sp, #56]
+    ldr s1, [sp, #60]
+    ldr s2, [sp, #48]
+    ldr s3, [sp, #52]
+    fcvtzs w0, s0
+    fcvtzs w1, s1
+    fcvtzs w2, s2
+    fcvtzs w3, s3
+    CALL 0x203ae0
+    tst w0, #0xff
+    b.eq 4f
+    mov w0, #0x20
+    mov w1, #0xac44
+    CALL 0x1c91e0
+    movz x8, #0xc498
+    movk x8, #0x537, lsl #16
+    add x8, x27, x8
+    ldrb w9, [x8]
+    eor w9, w9, #1
+    strb w9, [x8]
+    movz x8, #0xa9e0
+    movk x8, #0x5c, lsl #16
+    add x8, x27, x8
+    ldr x8, [x8]
+    str wzr, [x8]
+4:
+    ldr w1, [sp, #24]
+    ldr s0, [sp, #56]
+    ldr s1, [sp, #60]
+    mov w0, #0x2a2
+    CALL 0x24d374
+    movz x8, #0xc498
+    movk x8, #0x537, lsl #16
+    add x8, x27, x8
+    ldrb w9, [x8]
+    cbz w9, 9f
+    ldr w1, [sp, #24]
+    ldr s0, [sp, #56]
+    ldr s1, [sp, #60]
+    mov w0, #0x2a2
+    CALL 0x24d374
 9:
     ldr x27, [sp, #16]
     ldp x29, x30, [sp], #64
@@ -175,6 +245,29 @@ foot_hook2:
     sub x27, x27, x17
     CALL 0x24983c
     b common
+.balign 16
+scope_proj:
+    // entry of the perspective projection builder 0x17c2c0: s0 = FOV (degrees), s1 = aspect, s2 = near, s3 = far
+    // scene calls use near ~0.005, HUD calls use near 10, so only scene calls are zoomed. x16/x17 are free scratch at function entry.
+    adr x17, cfg_vaddr
+    ldr w16, [x17]
+    sub x17, x17, x16
+    movz x16, #0xc498
+    movk x16, #0x537, lsl #16
+    add x16, x17, x16
+    ldrb w16, [x16]
+    cbz w16, 1f
+    movz w16, #0xd70a
+    movk w16, #0x3c23, lsl #16
+    fmov s17, w16
+    fcmp s2, s17
+    b.ge 1f
+    fmov s16, #0.50000000
+    fmul s0, s0, s16
+1:
+    str d10, [sp, #-0x30]!
+scope_proj_tail:
+    b scope_proj_tail
 .balign 16
 cfg_vaddr:
     .word 0
