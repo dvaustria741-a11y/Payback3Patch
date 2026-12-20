@@ -11,6 +11,8 @@ switches them off:
   * IndirectPass_comp*: the blue-noise texel that seeds the indirect-light rays and the 8-bit dither
   * Light_Spot_*: the screen-space shadow ray start jitter (headlight shadows), Fract(... + frame)
   * FogLight*: the sub-cell ray jitter of the headlight fog (hash of fragCoord + frame)
+  * TerrainNear*, TerrainMid*: the stochastic pick between terrain texture layers, Fract(... + frame)
+  * ParticleAlphaTest*: the alpha-test dither threshold of particles, Fract(... + frame)
   * Env/ObjAlphaTest*, EnvUndergrowth*, EnvTreeImposter*: the per-pixel front/back lighting pick of leaves, Fract(... + frame)
 Each noise value x becomes  x*S + C*(1-S)  (C = a fixed mid value): S = 1.0 is bit-exact the original shader, S = 0.0 is
 a constant, i.e. no noise at all. No extra texture reads, a few ALU ops per pixel.
@@ -193,7 +195,8 @@ def patch_indirect_noise(blob):
     return struct.pack('<%dI' % len(w), *w)
 
 
-FRAME_NOISE_PREFIXES = ('Light_Spot', 'EnvAlphaTest_frag', 'EnvTreeImposter_frag', 'EnvUndergrowth_frag', 'ObjAlphaTestWind_frag')
+FRAME_NOISE_PREFIXES = ('Light_Spot', 'EnvAlphaTest_frag', 'EnvTreeImposter_frag', 'EnvUndergrowth_frag', 'ObjAlphaTestWind_frag',
+                         'TerrainNear_frag', 'TerrainMid_frag', 'ParticleAlphaTest_frag')
 FOG_PREFIXES = ('FogLight_frag', 'FogLightShadowed_frag')
 
 
@@ -315,7 +318,7 @@ def main(path):
         blobs[k] = b
     assert done == set(PATCHES), 'missing: %s' % (set(PATCHES) - done)
     assert n_ind == 8, 'expected 8 IndirectPass modules, got %d' % n_ind
-    assert n_frame >= 20, 'expected the spot-light and foliage modules to be patched, got %d' % n_frame
+    assert n_frame >= 29, 'expected the spot-light and foliage modules to be patched, got %d' % n_frame
     assert n_fog >= 4, 'expected the fog-light modules to be patched, got %d' % n_fog
     assert n_light >= 30, 'expected the directional light modules to be patched, got %d' % n_light
     out = bytearray(d[:base]); pos = base
