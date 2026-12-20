@@ -33,10 +33,41 @@ def tight(img, x, y, w, h, pad=12):
     return (x - pad + xs.min(), y - pad + ys.min(), x - pad + xs.max() + 1, y - pad + ys.max() + 1)
 
 
+def _clean_alpha(al, min_area=100, grow=2):
+    """Drops stray low-alpha specks: keeps only connected shapes (alpha >= 128) of at least min_area px, grown by `grow` px so the
+    anti-aliased edges survive; everything else gets alpha 0."""
+    h, w = al.shape
+    core = al >= 128
+    seen = np.zeros((h, w), bool)
+    keep = np.zeros((h, w), bool)
+    for y0 in range(h):
+        for x0 in range(w):
+            if core[y0, x0] and not seen[y0, x0]:
+                stack, comp = [(y0, x0)], []
+                seen[y0, x0] = True
+                while stack:
+                    y, x = stack.pop(); comp.append((y, x))
+                    for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)):
+                        ny, nx = y + dy, x + dx
+                        if 0 <= ny < h and 0 <= nx < w and core[ny, nx] and not seen[ny, nx]:
+                            seen[ny, nx] = True; stack.append((ny, nx))
+                if len(comp) >= min_area:
+                    for y, x in comp: keep[y, x] = True
+    for _ in range(grow):
+        k = keep.copy()
+        k[1:, :] |= keep[:-1, :]; k[:-1, :] |= keep[1:, :]; k[:, 1:] |= keep[:, :-1]; k[:, :-1] |= keep[:, 1:]
+        keep = k
+    return np.where(keep, al, 0)
+
+
 def to_la(path):
+    """Straight-alpha RGBA art -> the atlas pixel format. The stock atlas is PREMULTIPLIED (luminance follows alpha: about 24 where
+    alpha is 1..32, about 243 where it is 200..255, measured on the stock Shoot glyph), so luminance is multiplied by alpha here."""
     a = np.array(Image.open(path).convert('RGBA')).astype(np.float32)
     lum = a[..., :3].mean(axis=2)
-    return np.stack([np.round(lum), a[..., 3]], axis=2).clip(0, 255).astype(np.uint8)
+    al = _clean_alpha(a[..., 3])
+    pre = lum * (al / 255.0)
+    return np.stack([np.round(pre), al], axis=2).clip(0, 255).astype(np.uint8)
 
 
 def main(apk):
