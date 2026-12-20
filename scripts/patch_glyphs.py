@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Replaces the stock Shoot button glyph in the UI atlas Data/Additional/FE.amct (inside base.apk) with our own art.
+
+The stock glyph is the crosshair circle at atlas pixels x 1461..1595, y 23..157 (135 x 135, found as the tight bounding box of the
+non-empty pixels there, and checked here before writing). The new art (assets/glyphs/shoot_135.png) has exactly that size, so FE.dat
+(glyph rects / sizes) is not touched. Pixels are stored as 8-bit luminance + 8-bit alpha like the rest of the atlas.
+Atlas format: tools/atlas/amct.py. P3_GLYPHS=0 disables. Not tested in game.
+"""
+import os, shutil, subprocess, sys, tempfile, zipfile
+try:
+    import numpy, PIL
+except ImportError:
+    import importlib
+    _libs = os.path.join(tempfile.gettempdir(), 'p3_pylibs')
+    subprocess.check_call([sys.executable, '-m', 'pip', 'install', '-q', '--target', _libs, 'numpy', 'pillow'])
+    sys.path.insert(0, _libs)
+    importlib.invalidate_caches()
+import numpy as np
+from PIL import Image
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, '..', 'tools', 'atlas'))
+import amct
+
+ENT = 'assets/Data/Additional/FE.amct'
+ART = os.path.join(HERE, '..', 'assets', 'glyphs')
+SHOOT = (1461, 23, 135, 135)     # x, y, w, h in atlas pixels
+
+
+def tight(img, x, y, w, h, pad=12):
+    sub = img[y - pad:y + h + pad, x - pad:x + w + pad, 1] > 8
+    ys, xs = np.where(sub)
+    return (x - pad + xs.min(), y - pad + ys.min(), x - pad + xs.max() + 1, y - pad + ys.max() + 1)
+
+
+def to_la(path):
+    a = np.array(Image.open(path).convert('RGBA')).astype(np.float32)
+    lum = a[..., :3].mean(axis=2)
+    return np.stack([np.round(lum), a[..., 3]], axis=2).clip(0, 255).astype(np.uint8)
+
+
+def main(apk):
+    if os.environ.get('P3_GLYPHS', '1') == '0':
+        print('patch_glyphs: disabled'); return
+    with zipfile.ZipFile(apk) as z:
+        blob = z.read(ENT)
+    hd, raw = amct.decode(blob)
+    assert (hd['fmt'], hd['w'], hd['h']) == (3, 2048, 2048), 'unexpected FE.amct layout'
+    img = np.frombuffer(raw, np.uint8).reshape(2048, 2048, 2).copy()
+    x, y, w, h = SHOOT
+    bb = tight(img, x, y, w, h)
+    assert bb == (x, y, x + w, y + h), 'stock Shoot glyph is not at the expected atlas rect: %r' % (bb,)
+    new = to_la(os.path.join(ART, 'shoot_135.png'))
+    assert new.shape == (h, w, 2)
+    img[y:y + h, x:x + w] = new
+    out = amct.encode(hd, img.tobytes())
+    amct.verify(out, img.tobytes())
+    tmp = tempfile.mkdtemp()
+    p = os.path.join(tmp, ENT); os.makedirs(os.path.dirname(p)); open(p, 'wb').write(out)
+    subprocess.run(['zip', '-q', '-X', '-0', os.path.abspath(apk), ENT], cwd=tmp, check=True)
+    shutil.rmtree(tmp)
+    with zipfile.ZipFile(apk) as z:
+        assert z.read(ENT) == out and z.getinfo(ENT).compress_type == 0
+    print('patch_glyphs: Shoot glyph replaced, FE.amct %d -> %d bytes' % (len(blob), len(out)))
+
+
+if __name__ == '__main__':
+    main(sys.argv[1])
