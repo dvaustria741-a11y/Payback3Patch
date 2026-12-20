@@ -391,12 +391,86 @@ def patch_taa_clip(blob):
     return struct.pack('<%dI' % len(w), *w)
 
 
+RECON = os.environ.get('P3_TAA_RECON', '1') != '0'     # 0 = no soft upsample weighting (the snap fix below stays)
+RECON_C = 14.0                                          # weight = exp(-C * |d|^2), d = distance (in 2x2 blocks) between pixel centre and this frame's jittered sample
+
+
+def patch_taa_recon(blob):
+    """TAA_frag_Opt temporal upsample, part 3 (SHARP IMAGE): better use of the half-size frame.
+    Stock: every frame only 1 pixel in 4 (the one the jitter pushed the sample towards) takes the new half-size sample (hard gate
+    step(|d|, band), d = fract(pc0.xy + frag * pc0.z) - 0.5); the other 3 keep history and get the new frame only on disocclusion.
+    Two edits:
+      1. (always, bit-exact at the stock scale 0.5) the texel snap of the fresh sample used the constants 0.5 / 2.0, i.e. it is hard-wired to
+         a half-size source. They now come from pc0.z (= AGAPI_screen_taa_scale), so a full-size source (NATIVE RES) is sampled at its own
+         texel instead of the centre of a 2x2 block (a 2x2 box blur with a linear sampler).
+      2. (K = SENT_SHARP > 0) every pixel takes the new sample of its own 2x2 block every frame, with weight exp(-C * |d|^2) instead of the
+         0 / 1 gate: samples that landed close to the pixel centre count a lot, far ones little. min(K, 1) blends gate -> soft; K = 0.0 is
+         the stock shader exactly."""
+    runtime = RUNTIME
+    native = os.environ.get('P3_NATIVE_RES', '0') == '1'
+    if not runtime and BAKED_SHARP == 0 and not native: return blob
+    w = words(blob)
+    f32 = f32_id(w)
+    v2 = next((w[i+1] for i, op, n in insns(w) if op == 23 and w[i+2] == f32 and w[i+3] == 2), None)
+    glsl = next((w[i+1] for i, op, n in insns(w) if op == 11 and bytes(struct.pack('<%dI' % (n-2), *w[i+2:i+n])).startswith(b'GLSL.std.450')), None)
+    i32 = next((w[i+1] for i, op, n in insns(w) if op == 21 and w[i+2] == 32 and w[i+3] == 1), None)
+    u32 = next((w[i+1] for i, op, n in insns(w) if op == 21 and w[i+2] == 32 and w[i+3] == 0), None)
+    if None in (v2, glsl, i32, u32): return blob
+    def cint(ty, v): return next((w[i+2] for i, op, n in insns(w) if op == 43 and n == 4 and w[i+1] == ty and w[i+3] == v), None)
+    c_i0, c_u2 = cint(i32, 0), cint(u32, 2)
+    pcvar = next((w[i+2] for i, op, n in insns(w) if op == 59 and w[i+3] == 9), None)
+    if None in (c_i0, c_u2, pcvar): return blob
+    soft_on = RECON and (runtime or BAKED_SHARP > 0)
+    # every constant first (const_f32_bits inserts words, which would move later positions)
+    c05, c2, c1 = const_f32_bits(w, f32bits(0.5)), const_f32_bits(w, f32bits(2.0)), const_f32_bits(w, f32bits(1.0))
+    if soft_on:
+        K = const_f32_bits(w, SENT_SHARP if runtime else f32bits(BAKED_SHARP))
+        cnc = const_f32_bits(w, f32bits(-RECON_C))
+    ins = list(insns(w))
+    shuf23 = {w[i+2] for i, op, n in ins if op == OP_VSHUF and n == 7 and w[i+5:i+7] == [2, 3]}
+    ac = [w[i+2] for i, op, n in ins if op == 65 and n == 6 and w[i+3] == pcvar and w[i+4] == c_i0 and w[i+5] == c_u2]
+    if len(ac) != 1: return blob
+    ld = [w[i+2] for i, op, n in ins if op == 61 and n == 4 and w[i+3] == ac[0]]
+    if len(ld) != 1: return blob
+    r = ld[0]                                                   # pc0.z
+    vts_half = [i for i, op, n in ins if op == OP_VTS and n == 5 and w[i+1] == v2 and w[i+3] in shuf23 and w[i+4] == c05]
+    vts_two = [i for i, op, n in ins if op == OP_VTS and n == 5 and w[i+1] == v2 and w[i+3] in shuf23 and w[i+4] == c2]
+    if len(vts_half) != 1 or len(vts_two) != 1: return blob
+    inv, = alloc(w)
+    edits = [(vts_half[0] + 4, 1, [r]), (vts_two[0] + 4, 1, [inv]), (vts_two[0], 0, I(136, f32, inv, c1, r))]
+    if soft_on:
+        step = [(i, w[i+2], w[i+5]) for i, op, n in ins if op == OP_EXTINST and n == 7 and w[i+1] == v2 and w[i+4] == 48]
+        if len(step) != 1: return blob
+        si, S2, edge = step[0]
+        dfn = [w[i+5] for i, op, n in ins if op == OP_EXTINST and n == 6 and w[i+1] == v2 and w[i+2] == edge and w[i+4] == 4]   # FAbs(d)
+        if len(dfn) != 1: return blob
+        d = dfn[0]
+        ext = {w[i+2] for i, op, n in ins if op == 81 and n == 5 and w[i+3] == S2}
+        gm = [(i, w[i+2]) for i, op, n in ins if op == OP_FMUL and n == 5 and w[i+1] == f32 and w[i+3] in ext and w[i+4] in ext and w[i+3] != w[i+4]]
+        if len(gm) != 1: return blob
+        gi, G = gm[0]
+        fs = [(i, w[i+2]) for i, op, n in ins if op == OP_FSUB and n == 5 and w[i+1] == v2 and w[i+4] == S2]
+        if len(fs) != 1: return blob
+        oi, M = fs[0]
+        mix = [i for i, op, n in ins if op == OP_EXTINST and n == 8 and w[i+1] == v2 and w[i+4] == 46 and w[i+7] == M]
+        users = [i for i, op, n in ins if op == OP_FMUL and n == 5 and w[i+1] == f32 and G in (w[i+3], w[i+4])]
+        if len(mix) != 1 or len(users) != 1: return blob
+        ssq, nc, g, kk, soft, om, m2 = alloc(w, 7)
+        new = (I(148, f32, ssq, d, d) + I(OP_FMUL, f32, nc, ssq, cnc) + I(OP_EXTINST, f32, g, glsl, 27, nc)
+               + I(OP_EXTINST, f32, kk, glsl, 37, K, c1) + I(OP_EXTINST, f32, soft, glsl, 46, G, g, kk) + I(OP_FSUB, f32, om, c1, kk))
+        u = users[0]
+        edits += [(gi + 5, 0, new), (u + (3 if w[u+3] == G else 4), 1, [soft]),
+                  (oi + 5, 0, I(OP_VTS, v2, m2, M, om)), (mix[0] + 7, 1, [m2])]
+    apply_edits(w, edits)
+    return struct.pack('<%dI' % len(w), *w)
+
+
 def patch_tonemap(blob):
     return patch_sharp(patch_motion_noise(blob))
 
 
 PATCHES = {
-    'TAA_frag_Opt.spv': patch_taa_clip,
+    'TAA_frag_Opt.spv': lambda b: patch_taa_recon(patch_taa_clip(b)),
     'TonemapLens_frag.spv': patch_tonemap,
     'TonemapLens_frag_EDR.spv': patch_tonemap,
     'TonemapLens_frag_Opt.spv': patch_tonemap,
