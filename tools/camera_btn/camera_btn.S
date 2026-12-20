@@ -131,6 +131,7 @@ common:
     strb wzr, [x8, #0x40]
     b 9f
 1:
+    bl probe_step
     mov w0, #0x1a2
     CALL 0x24da1c
     str s0, [sp, #36]
@@ -221,12 +222,7 @@ common:
     mov w0, #0x20
     mov w1, #0xac44
     CALL 0x1c91e0
-    movz x8, #0xc498
-    movk x8, #0x537, lsl #16
-    add x8, x27, x8
-    ldrb w9, [x8]
-    eor w9, w9, #1
-    strb w9, [x8]
+    bl probe_start
     movz x8, #0xa9e0
     movk x8, #0x5c, lsl #16
     add x8, x27, x8
@@ -288,6 +284,101 @@ scope_proj:
     str d10, [sp, #-0x30]!
 scope_proj_tail:
     b scope_proj_tail
+.macro PSTATE reg
+    movz \reg, #0xc4d8
+    movk \reg, #0x537, lsl #16
+    add \reg, x27, \reg
+.endm
+.macro LIBADDR reg, va
+    movz \reg, #(\va & 0xffff)
+    movk \reg, #(\va >> 16), lsl #16
+    add \reg, x27, \reg
+.endm
+.macro DUMP va, len
+    LIBADDR x0, \va
+    mov x1, #\len
+    mov x2, #1
+    mov x3, x20
+    CALL 0x5b3c30
+.endm
+.balign 16
+probe_start:
+    stp x29, x30, [sp, #-32]!
+    mov x29, sp
+    str x19, [sp, #16]
+    PSTATE x19
+    ldr w8, [x19, #4]
+    cbnz w8, 9f
+    adr x0, probe_name
+    mov w1, #3
+    CALL 0x1150e8
+    cbz x0, 9f
+    str x0, [x19, #8]
+    str wzr, [x19]
+    mov w8, #1
+    str w8, [x19, #4]
+9:
+    ldr x19, [sp, #16]
+    ldp x29, x30, [sp], #32
+    ret
+.balign 16
+probe_step:
+    stp x29, x30, [sp, #-48]!
+    mov x29, sp
+    stp x19, x20, [sp, #16]
+    PSTATE x19
+    ldr w8, [x19, #4]
+    cbz w8, 9f
+    ldr w9, [x19]
+    add w9, w9, #1
+    str w9, [x19]
+    mov w10, #20
+    udiv w11, w9, w10
+    msub w11, w11, w10, w9
+    cbnz w11, 9f
+    ldr x20, [x19, #8]
+    LIBADDR x12, 0x2fb0e38
+    ldr x13, [x12]
+    sub sp, sp, #16
+    movz w10, #0x5250
+    movk w10, #0x4542, lsl #16
+    str w10, [sp]
+    str w8, [sp, #4]
+    str w9, [sp, #8]
+    cmp x13, #0
+    cset w10, ne
+    str w10, [sp, #12]
+    mov x0, sp
+    mov x1, #16
+    mov x2, #1
+    mov x3, x20
+    CALL 0x5b3c30
+    add sp, sp, #16
+    LIBADDR x12, 0x2fb0e38
+    ldr x0, [x12]
+    cbz x0, 5f
+    mov x1, #0x1000
+    mov x2, #1
+    mov x3, x20
+    CALL 0x5b3c30
+5:
+    DUMP 0x2f9d000, 0x1000
+    DUMP 0x304e000, 0x1000
+    DUMP 0x2fb0e00, 0x400
+    ldr w8, [x19, #4]
+    add w8, w8, #1
+    str w8, [x19, #4]
+    cmp w8, #61
+    b.lo 9f
+    mov x0, x20
+    CALL 0x115438
+    str wzr, [x19, #4]
+9:
+    ldp x19, x20, [sp, #16]
+    ldp x29, x30, [sp], #48
+    ret
+probe_name:
+    .asciz "P3Probe.bin"
 .balign 16
 cfg_vaddr:
     .word 0
