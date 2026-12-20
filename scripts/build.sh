@@ -68,6 +68,9 @@ python3 "$ROOT/scripts/patch_fps.py" "$WORK/stage/split_config.arm64_v8a.apk"
 # NATIVE RES (experimental): scene targets at full resolution instead of the game's 0.5 TAA scale. Off unless P3_NATIVE_RES=1.
 python3 "$ROOT/scripts/patch_native_res.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
+# INDIRECT FULL (experimental): path tracing / indirect light targets at scene resolution instead of 0.5 of it. Off unless P3_INDIRECT_FULL=1.
+python3 "$ROOT/scripts/patch_indirect_full.py" "$WORK/stage/split_config.arm64_v8a.apk"
+
 # NO JITTER (experimental): camera jitter amplitude forced to 0. Off unless P3_NO_JITTER=1.
 python3 "$ROOT/scripts/patch_no_jitter.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
