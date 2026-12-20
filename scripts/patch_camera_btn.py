@@ -11,8 +11,9 @@
          1 First person, 2 Hood) cycles Third person -> First person -> Hood -> Third person (0 -> 1 -> 2 -> 0). ON FOOT (0x4272014) is not touched. The game reads the setting in 0x26a02c.
   * ON FOOT: 0x1ff624 (pause button glyph draw in the on-foot HUD) -> `bl foot_hook`: draws the pause glyph, then a camera button 4.75 button
     widths to the right of it (right of the minimap), tap = ON FOOT camera (u32 at 0x4272014) Third person <-> First person. The tap flag
-    is the global behind GOT 0x5ca9e0 (same one the vehicle buttons use). It is skipped while the vehicle HUD runs: 0x2135c0 is hooked to
-    set a flag byte (0x537c458, patch_menu zero page + 0x580) every frame in a vehicle; foot_hook reads and clears it once per frame.
+    is the global behind GOT 0x5ca9e0 (same one the vehicle buttons use). It is only shown on foot: the game's own camera selector 0x26a02c
+    (runs every frame) is hooked at its three value loads (0x26a054 / 0x26a0d4 / 0x26a0ec) to keep an in-vehicle flag byte at 0x537c458
+    (patch_menu zero page + 0x580); the vehicle HUD function itself also runs on foot, so it cannot be used for that.
 Env: P3_CAMERA_BTN (default 1, 0 = off).
 """
 import hashlib, json, os, struct, sys, zipfile
@@ -25,12 +26,14 @@ LIB = M.LIB
 PHDR_NOTE = M.PHDR_NOTE
 CAVE = 0x5380000
 SITE = 0x20b1b8
-SITE_FLAG = 0x2135c0        # `mov x0, x20` right before the vehicle HUD call (join point of both branches): -> bl veh_flag
+SEL_FOOT = 0x26a054        # in 0x26a02c (the game's camera mode selector, runs every frame): `ldr w8,[x8,#0x114]` (ON FOOT value) -> bl sel_foot (clears the in-vehicle flag)
+SEL_PICK = 0x26a0d4        # `ldr w8,[x8]` (vehicle-or-foot pick) -> bl sel_pick (sets the flag from the address picked)
+SEL_VEH = 0x26a0ec         # `ldr w8,[x8,#0x110]` (IN VEHICLE value) -> bl sel_veh (sets the in-vehicle flag)
 SITE_FOOT2 = 0x1ff6b4       # `bl 0x24983c` that draws the pause glyph 0x1a2 on the normal gameplay path -> bl foot_hook2
 PROJ_FN, PROJ_FIRST = 0x17c2c0, 0xFC1D0FEA   # perspective projection builder entry (`str d10, [sp, #-0x30]!`, displaced into the cave); Scope FOV zoom
 SITE_FOOT = 0x1ff624        # `bl 0x24d374` that draws the pause glyph 0x1a2 in the on-foot HUD: -> bl foot_hook
 CAVE_LIMIT = 0x3000 + 0x2000 + 0x4000
-GUARDS = {SITE: 0x1F0E292A, SITE_FLAG: 0xAA1403E0, SITE_FOOT: 0x94013754, SITE_FOOT2: 0x94012862, 0x24d374: 0xFC190FEE, 0x24da1c: 0x2F00E400, 0x24da40: 0x2F00E400, 0x203ae0: 0xF0001E28,
+GUARDS = {SITE: 0x1F0E292A, SEL_FOOT: 0xB9411508, SEL_PICK: 0xB9400108, SEL_VEH: 0xB9411108, SITE_FOOT: 0x94013754, SITE_FOOT2: 0x94012862, 0x24d374: 0xFC190FEE, 0x24da1c: 0x2F00E400, 0x24da40: 0x2F00E400, 0x203ae0: 0xF0001E28,
           0x1c91e0: 0xA9BD7BFD, 0x26a054: 0xB9411508, 0x26a0ec: 0xB9411108}
 
 
@@ -58,7 +61,9 @@ def patch_so(data):
     d += blob
     struct.pack_into('<QQ', d, PHDR_NOTE + 32, filesz + len(blob), filesz + len(blob))
     put(d, SITE, bl_(SITE, base))
-    put(d, SITE_FLAG, bl_(SITE_FLAG, base + meta['veh_flag']))
+    put(d, SEL_FOOT, bl_(SEL_FOOT, base + meta['sel_foot']))
+    put(d, SEL_PICK, bl_(SEL_PICK, base + meta['sel_pick']))
+    put(d, SEL_VEH, bl_(SEL_VEH, base + meta['sel_veh']))
     put(d, SITE_FOOT, bl_(SITE_FOOT, base + meta['foot_hook']))
     put(d, SITE_FOOT2, bl_(SITE_FOOT2, base + meta['foot_hook2']))
     if w(d, PROJ_FN) == PROJ_FIRST:

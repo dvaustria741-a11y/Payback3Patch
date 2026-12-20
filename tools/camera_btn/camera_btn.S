@@ -77,17 +77,35 @@ camera_btn_hook:
     ldr x27, [sp, #16]
     ldp x29, x30, [sp], #64
     ret
+.macro FLAGADDR reg, tmp
+    adr \reg, cfg_vaddr
+    ldr w\tmp, [\reg]
+    sub \reg, \reg, x\tmp
+    movz x\tmp, #0xc458
+    movk x\tmp, #0x537, lsl #16
+    add \reg, \reg, x\tmp
+.endm
 .balign 16
-veh_flag:
-    mov x0, x20
-    adr x9, cfg_vaddr
-    ldr w10, [x9]
-    sub x9, x9, x10
-    movz x10, #0xc458
-    movk x10, #0x537, lsl #16
-    add x9, x9, x10
-    mov w10, #1
-    strb w10, [x9]
+sel_foot:
+    ldr w8, [x8, #0x114]
+    FLAGADDR x10, 11
+    strb wzr, [x10]
+    ret
+.balign 16
+sel_veh:
+    ldr w8, [x8, #0x110]
+    FLAGADDR x10, 11
+    mov w12, #1
+    strb w12, [x10]
+    ret
+.balign 16
+sel_pick:
+    mov x13, x8
+    ldr w8, [x8]
+    FLAGADDR x10, 11
+    ubfx w12, w13, #2, #1
+    eor w12, w12, #1
+    strb w12, [x10]
     ret
 .balign 16
 foot_hook:
@@ -107,7 +125,6 @@ common:
     add x8, x27, x8
     ldrb w9, [x8]
     cbz w9, 1f
-    strb wzr, [x8]
     strb wzr, [x8, #0x40]
     b 9f
 1:

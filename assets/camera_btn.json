@@ -1,10 +1,12 @@
 {
- "size": 1248,
- "cfg_vaddr": 1232,
- "veh_flag": 352,
- "foot_hook": 400,
- "foot_hook2": 1088,
- "scope_proj": 1152,
- "scope_proj_tail": 1216,
- "sha1": "f6c5efaf0b5484fcfc2b33b82d7d0ba5bfdc6aa6"
+ "size": 1344,
+ "cfg_vaddr": 1328,
+ "sel_foot": 352,
+ "sel_veh": 400,
+ "sel_pick": 448,
+ "foot_hook": 496,
+ "foot_hook2": 1184,
+ "scope_proj": 1248,
+ "scope_proj_tail": 1312,
+ "sha1": "67d416b801f9402da267cf168bfde8229536021c"
 }
