@@ -6,6 +6,10 @@ on:
       release_tag:
         description: Release tag that holds the .apks with bundled HD textures (v3.0.3 = versionCode 20, v3.0.4 = versionCode 22)
         default: base-apk
+      native_res:
+        description: NATIVE RES (experimental) - draw the scene at full resolution (sharp, but about 4x the pixels). Untick to compare with the old look
+        type: boolean
+        default: true
       merge_single_apk:
         description: Also merge the signed splits into one APK (optional, untested)
         type: boolean
@@ -78,6 +82,7 @@ jobs:
           KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASS: ${{ secrets.KEY_PASSWORD }}
+          P3_NATIVE_RES: ${{ github.event.inputs.native_res == 'false' && '0' || '1' }}
         run: scripts/build.sh input/*.apks
 
       - name: Merge into a single APK (optional)

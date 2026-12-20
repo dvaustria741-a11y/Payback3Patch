@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""Patch libpayback3.so (arm64) inside split_config.arm64_v8a.apk: render the scene at full resolution (NATIVE RES).
+
+The game keeps one float, AGAPI_screen_taa_scale (data word at vaddr 0x5d475c in v3.0.4, initial value 0.5). It is read in
+exactly three places (0x173058 render-target creation, 0x177524 the g_dynRes[QUARTER] size asserts, 0x189c70 the g_dynRes tier
+table). Every scene target is allocated as  alloc_size * taa_scale  (the indirect-light targets as  alloc_size * taa_scale * 0.5),
+and the TAA pass then upsamples that to the screen: that is the soft / grainy look. This patch sets the value to 1.0, so the scene
+is drawn at the full allocated size (4x the pixels: expect a big FPS cost). Nothing is written at run time: it is a data constant.
+
+EXPERIMENTAL: the TAA shader's jitter pattern was written for 0.5, so the result must be judged on a device.
+Site check: the initial value must be 0.5 and the three loads must still be `ldr s,[xN,#0x75c]`, otherwise nothing is changed
+(v3.0.3 has other addresses: skipped). Env: P3_NATIVE_RES (default 1, 0 = off).
+"""
+import os, struct, sys, zipfile
+
+LIB = 'lib/arm64-v8a/libpayback3.so'
+SCALE_VA = 0x5d475c
+LOAD_SITES = (0x173064, 0x17752c, 0x189c7c)      # the three `ldr s?,[x?,#0x75c]`
+NEW = 1.0
+
+
+def v2f(d, va):
+    phoff = struct.unpack_from('<Q', d, 0x20)[0]
+    phnum, phes = struct.unpack_from('<H', d, 0x38)[0], struct.unpack_from('<H', d, 0x36)[0]
+    for i in range(phnum):
+        t, fl, off, v, pa, fs, ms, al = struct.unpack_from('<IIQQQQQQ', d, phoff + i * phes)
+        if t == 1 and v <= va < v + fs: return off + va - v
+    return None
+
+
+def patch_so(data):
+    d = bytearray(data)
+    fo = v2f(d, SCALE_VA)
+    if fo is None or struct.unpack_from('<f', d, fo)[0] != 0.5:
+        print('NATIVE RES: taa_scale site not found (other game version?): skipped'); return bytes(d)
+    for va in LOAD_SITES:
+        w = struct.unpack_from('<I', d, va)[0]
+        if (w & 0xFFC00000) != 0xBD400000 or ((w >> 10) & 0xFFF) != 0x75c // 4:
+            print('NATIVE RES: load site %#x changed: skipped' % va); return bytes(d)
+    struct.pack_into('<f', d, fo, NEW)
+    print('NATIVE RES: taa_scale 0.5 -> %.1f (file offset %#x)' % (NEW, fo))
+    return bytes(d)
+
+
+def patch_apk(apk):
+    out = apk + '.new'
+    with zipfile.ZipFile(apk) as zi, zipfile.ZipFile(out, 'w') as zo:
+        for info in zi.infolist():
+            data = zi.read(info.filename)
+            if info.filename == LIB: data = patch_so(data)
+            zo.writestr(info, data, compress_type=info.compress_type)
+    os.replace(out, apk)
+
+
+if __name__ == '__main__':
+    if os.environ.get('P3_NATIVE_RES', '1') == '0':
+        print('NATIVE RES disabled'); sys.exit(0)
+    patch_apk(sys.argv[1])

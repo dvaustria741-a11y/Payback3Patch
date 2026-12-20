@@ -52,6 +52,9 @@ Beyond the sun shadows and motion-blur dither, REMOVE GRAIN also covers headligh
 ## SHARP IMAGE (in-game row)
 Options > Graphics has a **SHARP IMAGE** row (Off / On, default Off, saved in `P3Patch.ini`, applied after restarting the game). On adds a stronger 4-tap sharpen step (taps 2 px away, strength 2.0) at the end of the frame in the Tonemap shaders. The result is clamped to the local min / max, so it cannot create halos, and Off leaves the stock output untouched. It costs only a little FPS. It sharpens soft edges, but cannot restore detail the game never rendered (the TAA upscale looks like it renders at 0.5 scale).
 
+## NATIVE RES (experimental, build-time)
+`scripts/patch_native_res.py` sets the game's internal TAA scale (`AGAPI_screen_taa_scale`, stock 0.5) to 1.0, so the scene is drawn at full resolution instead of half size per axis and upsampled by TAA. This is the cause of the soft look at 100 % resolution. Cost: about 4x the pixels, so expect much lower FPS. The TAA shader's jitter pattern was written for 0.5, so check for shimmer or ghosting. To compare with the old look run the workflow manually with **native_res** unticked (or `P3_NATIVE_RES=0`). Only applied on v3.0.4; other versions are skipped.
+
 ## Fixes: in-game rows and saved 120 FPS
 `patch_menu.py` now also re-points the in-game (pause menu) Graphics page, so the REMOVE GRAIN row shows there too. The game saves Target FPS in a 6-bit field, so 120 was lost on restart; the chosen FPS is now also saved in `P3Patch.ini` (the file format is described under REMOVE GRAIN) and restored when the game loads its settings. Verified by emulation only; not tested on a device.
 

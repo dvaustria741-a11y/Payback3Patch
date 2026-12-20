@@ -62,6 +62,9 @@ if [ "${P3_RUNTIME:-1}" = "0" ]; then python3 "$ROOT/scripts/patch_native.py" "$
 # FPS patch: adds a 120 option to Target FPS (only offered on ~120 Hz displays). P3_FPS120=0 disables.
 python3 "$ROOT/scripts/patch_fps.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
+# NATIVE RES (experimental): scene targets at full resolution instead of the game's 0.5 TAA scale. P3_NATIVE_RES=0 disables.
+python3 "$ROOT/scripts/patch_native_res.py" "$WORK/stage/split_config.arm64_v8a.apk"
+
 # Adjustable rows in Options > Graphics (MIP BIAS / TAA FLOOR / INDIRECT BLEND). P3_RUNTIME=0 disables
 # (then the old workflow inputs bake the values in at build time).
 python3 "$ROOT/scripts/patch_menu.py" "$WORK/stage/split_config.arm64_v8a.apk"
