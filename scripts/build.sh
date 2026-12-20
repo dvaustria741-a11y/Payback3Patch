@@ -62,9 +62,6 @@ if [ "${P3_RUNTIME:-1}" = "0" ]; then python3 "$ROOT/scripts/patch_native.py" "$
 # FPS patch: adds a 120 option to Target FPS (only offered on ~120 Hz displays). P3_FPS120=0 disables.
 python3 "$ROOT/scripts/patch_fps.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
-# NATIVE RES (experimental): scene targets at full resolution instead of the game's 0.5 TAA scale. P3_NATIVE_RES=0 disables.
-python3 "$ROOT/scripts/patch_native_res.py" "$WORK/stage/split_config.arm64_v8a.apk"
-
 # Adjustable rows in Options > Graphics (MIP BIAS / TAA FLOOR / INDIRECT BLEND). P3_RUNTIME=0 disables
 # (then the old workflow inputs bake the values in at build time).
 python3 "$ROOT/scripts/patch_menu.py" "$WORK/stage/split_config.arm64_v8a.apk"
@@ -75,6 +72,9 @@ python3 "$ROOT/scripts/patch_radio.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
 # In-game radio panel (opened by the stock radio button; drawn from the vehicle HUD with the game's own rect/text functions). P3_RADIO_UI=0 disables.
 python3 "$ROOT/scripts/patch_radio_ui.py" "$WORK/stage/split_config.arm64_v8a.apk"
+
+# Camera button in the vehicle HUD, next to the stock Radio button (toggles IN VEHICLE camera First/Third person; appends to the patch_menu cave, so it must run after patch_menu.py). P3_CAMERA_BTN=0 disables.
+python3 "$ROOT/scripts/patch_camera_btn.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
 # 16 KB page alignment needs build-tools 35+; fall back to 4 KB page alignment.
 if "$ZIPALIGN" 2>&1 | grep -q -- '-P'; then ZA_FLAGS=(-P 16 -f); else ZA_FLAGS=(-p -f); fi
