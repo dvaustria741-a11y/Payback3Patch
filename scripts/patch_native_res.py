@@ -9,7 +9,7 @@ is drawn at the full allocated size (4x the pixels: expect a big FPS cost). Noth
 
 EXPERIMENTAL: the TAA shader's jitter pattern was written for 0.5, so the result must be judged on a device.
 Site check: the initial value must be 0.5 and the three loads must still be `ldr s,[xN,#0x75c]`, otherwise nothing is changed
-(v3.0.3 has other addresses: skipped). Env: P3_NATIVE_RES (default 1, 0 = off).
+(v3.0.3 has other addresses: skipped). Env: P3_NATIVE_RES (default 0 = off, 1 = on).
 """
 import os, struct, sys, zipfile
 
@@ -53,6 +53,6 @@ def patch_apk(apk):
 
 
 if __name__ == '__main__':
-    if os.environ.get('P3_NATIVE_RES', '1') == '0':
+    if os.environ.get('P3_NATIVE_RES', '0') != '1':
         print('NATIVE RES disabled'); sys.exit(0)
     patch_apk(sys.argv[1])
