@@ -36,8 +36,9 @@ camera_btn_hook:
     movk w8, #0x427, lsl #16
     add x8, x27, x8
     ldr w9, [x8]
-    cmp w9, #1
-    cset w9, ne
+    add w9, w9, #1
+    cmp w9, #3
+    csel w9, wzr, w9, hs
     str w9, [x8]
 2:
     str wzr, [x26]

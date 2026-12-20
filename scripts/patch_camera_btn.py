@@ -8,7 +8,7 @@
               glyph 0x1a4 (FE.dat) centred like the other buttons (0x24da1c / 0x24da40 / 0x24d374), then advances the slot again.
               Buttons after Radio move one slot over. The button only shows where the Radio button shows.
   * Tap: IN VEHICLE camera setting (u32 at vaddr 0x4272010, the row value of Options > Camera > IN VEHICLE; 0 Third person,
-         1 First person, 2 Hood) -> 0 if it was 1, else 1. ON FOOT (0x4272014) is not touched. The game reads the setting in 0x26a02c.
+         1 First person, 2 Hood) cycles Third person -> First person -> Hood -> Third person (0 -> 1 -> 2 -> 0). ON FOOT (0x4272014) is not touched. The game reads the setting in 0x26a02c.
 Env: P3_CAMERA_BTN (default 1, 0 = off).
 """
 import hashlib, json, os, struct, sys, zipfile
