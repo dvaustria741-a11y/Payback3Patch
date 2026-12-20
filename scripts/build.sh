@@ -59,6 +59,9 @@ python3 "$ROOT/scripts/patch_anim.py" "$WORK/stage/base.apk"
 # Play the jump clip while walking/running too (the game only plays it when standing still). P3_RUNJUMP=0 disables.
 python3 "$ROOT/scripts/patch_jump.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
+# Knife: hold pose that stays on + slash (clips written by patch_anim.py; this makes weapon id 0x64 use the always-on two-clip layer). P3_KNIFE=0 disables.
+python3 "$ROOT/scripts/patch_knife.py" "$WORK/stage/split_config.arm64_v8a.apk"
+
 # Native patch (sharper textures): global negative mip LOD bias in the arm64 split. P3_MIP_BIAS=0 disables.
 if [ "${P3_RUNTIME:-1}" = "0" ]; then python3 "$ROOT/scripts/patch_native.py" "$WORK/stage/split_config.arm64_v8a.apk"; fi
 

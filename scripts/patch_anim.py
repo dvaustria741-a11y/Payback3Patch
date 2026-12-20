@@ -11,6 +11,8 @@ Female: stock female header + stock female clips, with the clips the mod customi
         mod's. Same 33-bone hierarchy and bind rotations, so they decode onto the female skeleton.
 P3_ANIM=0 disables everything; P3_ANIM_FEMALE=0 leaves the female file stock; P3_ANIM_FEMALE_CLIPS="1,2,3,4,6,29" overrides.
 P3_JUMP=1 swaps in the custom sprint-pose jump (clip 29); default is the stock jump (it looked like running when standing).
+Knife (assets/knife.bin, built by tools/anim/make_knife.py from the GTA SA Better Animations knife.ifp): clips 43/44/45 (weapon id 0x64) and 51/52
+(weapon id 0x65) get a hold pose + slash on male and female; scripts/patch_knife.py makes id 0x64 always use the two-clip path. P3_KNIFE=0 disables.
 """
 import lzma, os, shutil, struct, subprocess, sys, tempfile, zipfile
 
@@ -21,6 +23,8 @@ CLIPS = 59
 JUMP = os.environ.get('P3_JUMP', '0') == '1'   # clip 29 = the game's jump clip; replaced by assets/jump29.bin
 CUSTOM = [int(x) for x in os.environ.get('P3_ANIM_FEMALE_CLIPS', '1,2,3,4,6,29' if JUMP else '1,2,3,4,6').split(',') if x.strip()]
 RUNJUMP = os.environ.get('P3_RUNJUMP', '1') != '0'
+KNIFE = os.environ.get('P3_KNIFE', '1') != '0'
+KNIFE_FRAMES = {43: 23, 44: 23, 45: 33, 51: 21, 52: 33}   # stock frame counts of the knife slots in v3.0.4; anything else = different build, do not touch
 RUN_CLIP = int(os.environ.get('P3_RUN_JUMP_CLIP', '10'))   # slot that holds the GTA V style moving-jump clip (patch_jump.py picks it). NOT 56-58: those are the per-weapon-state clips (57 = assault rifle fire layer), overwriting them glitched shooting
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -79,6 +83,23 @@ def main(apk):
         if RUN_CLIP not in CUSTOM: CUSTOM.append(RUN_CLIP)
         mod_raw = pack(male_raw, mod)
         print('patch_anim: moving-jump clip written to slot %d' % RUN_CLIP)
+    if KNIFE:
+        blob = open(os.path.join(HERE, '..', 'assets', 'knife.bin'), 'rb').read()
+        n, p = blob[0], 1
+        assert n == len(KNIFE_FRAMES), 'knife.bin has %d clips' % n
+        for _ in range(n):
+            slot, ln = struct.unpack_from('<BI', blob, p); p += 5
+            data = blob[p:p + ln]; p += ln
+            nf = struct.unpack('<H', data[:2])[0]
+            assert slot in KNIFE_FRAMES and ln == 4 + 396 * nf and nf >= 2, 'knife clip for slot %d is malformed' % slot
+            o, sz, f, r = cm[slot]
+            assert f == KNIFE_FRAMES[slot] and sm[cs[slot][0]:cs[slot][0] + cs[slot][1]] == mod[o:o + sz], 'knife slot %d is not the stock clip (other game build?)' % slot
+            mod = mod[:o] + data + mod[o + sz:]
+            cm = clips(mod)
+            if slot not in CUSTOM: CUSTOM.append(slot)
+        assert p == len(blob)
+        mod_raw = pack(male_raw, mod)
+        print('patch_anim: knife clips %s written (male + female)' % sorted(KNIFE_FRAMES))
     new = {MALE: mod_raw}
     if os.environ.get('P3_ANIM_FEMALE', '1') != '0':
         parts = [sf[:HDR]]
