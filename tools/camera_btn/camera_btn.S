@@ -90,14 +90,16 @@ sel_foot:
     ldr w8, [x8, #0x114]
     FLAGADDR x10, 11
     strb wzr, [x10]
-    ret
+sel_foot_tail:
+    b sel_foot_tail
 .balign 16
 sel_veh:
     ldr w8, [x8, #0x110]
     FLAGADDR x10, 11
     mov w12, #1
     strb w12, [x10]
-    ret
+sel_veh_tail:
+    b sel_veh_tail
 .balign 16
 sel_pick:
     mov x13, x8
@@ -106,7 +108,8 @@ sel_pick:
     ubfx w12, w13, #2, #1
     eor w12, w12, #1
     strb w12, [x10]
-    ret
+sel_pick_tail:
+    b sel_pick_tail
 .balign 16
 foot_hook:
     stp x29, x30, [sp, #-64]!

@@ -4,9 +4,12 @@
  "sel_foot": 352,
  "sel_veh": 400,
  "sel_pick": 448,
+ "sel_foot_tail": 384,
+ "sel_veh_tail": 436,
+ "sel_pick_tail": 492,
  "foot_hook": 496,
  "foot_hook2": 1184,
  "scope_proj": 1248,
  "scope_proj_tail": 1312,
- "sha1": "67d416b801f9402da267cf168bfde8229536021c"
+ "sha1": "30e919497f492ad5f3ed345456f397374452503b"
 }

@@ -61,9 +61,10 @@ def patch_so(data):
     d += blob
     struct.pack_into('<QQ', d, PHDR_NOTE + 32, filesz + len(blob), filesz + len(blob))
     put(d, SITE, bl_(SITE, base))
-    put(d, SEL_FOOT, bl_(SEL_FOOT, base + meta['sel_foot']))
-    put(d, SEL_PICK, bl_(SEL_PICK, base + meta['sel_pick']))
-    put(d, SEL_VEH, bl_(SEL_VEH, base + meta['sel_veh']))
+    # 0x26a02c is a leaf function that returns through x30, so these three are plain jumps (a bl would clobber x30 and the function would return into itself); each stub ends in a jump back to site + 4
+    for site, name in ((SEL_FOOT, 'sel_foot'), (SEL_PICK, 'sel_pick'), (SEL_VEH, 'sel_veh')):
+        put(d, site, M.b_(site, base + meta[name]))
+        put(d, len(d) - len(blob) + meta[name + '_tail'], M.b_(base + meta[name + '_tail'], site + 4))
     put(d, SITE_FOOT, bl_(SITE_FOOT, base + meta['foot_hook']))
     put(d, SITE_FOOT2, bl_(SITE_FOOT2, base + meta['foot_hook2']))
     if w(d, PROJ_FN) == PROJ_FIRST:
