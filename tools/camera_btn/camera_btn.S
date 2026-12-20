@@ -101,6 +101,7 @@ foot_hook:
     ldr w17, [x27]
     sub x27, x27, x17
     CALL 0x24d374
+common:
     movz x8, #0xc458
     movk x8, #0x537, lsl #16
     add x8, x27, x8
@@ -161,6 +162,19 @@ foot_hook:
     ldr x27, [sp, #16]
     ldp x29, x30, [sp], #64
     ret
+.balign 16
+foot_hook2:
+    stp x29, x30, [sp, #-64]!
+    mov x29, sp
+    str x27, [sp, #16]
+    str w1, [sp, #24]
+    str s0, [sp, #28]
+    str s1, [sp, #32]
+    adr x27, cfg_vaddr
+    ldr w17, [x27]
+    sub x27, x27, x17
+    CALL 0x24983c
+    b common
 .balign 16
 cfg_vaddr:
     .word 0

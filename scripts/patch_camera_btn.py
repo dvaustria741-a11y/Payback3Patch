@@ -26,9 +26,10 @@ PHDR_NOTE = M.PHDR_NOTE
 CAVE = 0x5380000
 SITE = 0x20b1b8
 SITE_FLAG = 0x2135c0        # `mov x0, x20` right before the vehicle HUD call (join point of both branches): -> bl veh_flag
+SITE_FOOT2 = 0x1ff6b4       # `bl 0x24983c` that draws the pause glyph 0x1a2 on the normal gameplay path -> bl foot_hook2
 SITE_FOOT = 0x1ff624        # `bl 0x24d374` that draws the pause glyph 0x1a2 in the on-foot HUD: -> bl foot_hook
 CAVE_LIMIT = 0x3000 + 0x2000 + 0x4000
-GUARDS = {SITE: 0x1F0E292A, SITE_FLAG: 0xAA1403E0, SITE_FOOT: 0x94013754, 0x24d374: 0xFC190FEE, 0x24da1c: 0x2F00E400, 0x24da40: 0x2F00E400, 0x203ae0: 0xF0001E28,
+GUARDS = {SITE: 0x1F0E292A, SITE_FLAG: 0xAA1403E0, SITE_FOOT: 0x94013754, SITE_FOOT2: 0x94012862, 0x24d374: 0xFC190FEE, 0x24da1c: 0x2F00E400, 0x24da40: 0x2F00E400, 0x203ae0: 0xF0001E28,
           0x1c91e0: 0xA9BD7BFD, 0x26a054: 0xB9411508, 0x26a0ec: 0xB9411108}
 
 
@@ -58,6 +59,7 @@ def patch_so(data):
     put(d, SITE, bl_(SITE, base))
     put(d, SITE_FLAG, bl_(SITE_FLAG, base + meta['veh_flag']))
     put(d, SITE_FOOT, bl_(SITE_FOOT, base + meta['foot_hook']))
+    put(d, SITE_FOOT2, bl_(SITE_FOOT2, base + meta['foot_hook2']))
     return bytes(d)
 
 

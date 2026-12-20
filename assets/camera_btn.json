@@ -1,7 +1,8 @@
 {
- "size": 768,
- "cfg_vaddr": 752,
+ "size": 832,
+ "cfg_vaddr": 816,
  "veh_flag": 352,
  "foot_hook": 400,
- "sha1": "4641a30ce11523282b7696c34ebb4d9500be0f23"
+ "foot_hook2": 752,
+ "sha1": "c25eaf244289065013b8cda743fa48b8abfa1671"
 }
