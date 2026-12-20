@@ -50,7 +50,7 @@ Anti-aliasing is not part of this yet.
 Beyond the sun shadows and motion-blur dither, REMOVE GRAIN also covers headlight shadow and fog jitter, leaf speckle on trees, terrain layer-pick noise, particle alpha dither, volumetric fog blue noise, and vehicle paint, glass, emissive and water dithers.
 
 ## SHARP IMAGE (in-game row)
-Options > Graphics has a **SHARP IMAGE** row (Off / On, default Off, saved in `P3Patch.ini`, applied after restarting the game). On adds a 4-tap sharpen step at the end of the frame in the Tonemap shaders. The result is clamped to the local min / max, so it cannot create halos, and Off leaves the stock output untouched. It costs only a little FPS. It sharpens soft edges, but cannot restore detail the game never rendered (the TAA upscale looks like it renders at 0.5 scale).
+Options > Graphics has a **SHARP IMAGE** row (Off / On, default Off, saved in `P3Patch.ini`, applied after restarting the game). On adds a stronger 4-tap sharpen step (taps 2 px away, strength 2.0) at the end of the frame in the Tonemap shaders. The result is clamped to the local min / max, so it cannot create halos, and Off leaves the stock output untouched. It costs only a little FPS. It sharpens soft edges, but cannot restore detail the game never rendered (the TAA upscale looks like it renders at 0.5 scale).
 
 ## Fixes: in-game rows and saved 120 FPS
 `patch_menu.py` now also re-points the in-game (pause menu) Graphics page, so the REMOVE GRAIN row shows there too. The game saves Target FPS in a 6-bit field, so 120 was lost on restart; the chosen FPS is now also saved in `P3Patch.ini` (the file format is described under REMOVE GRAIN) and restored when the game loads its settings. Verified by emulation only; not tested on a device.

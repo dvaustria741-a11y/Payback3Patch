@@ -310,7 +310,7 @@ def patch_sharp(blob):
     """SHARP IMAGE: the Tonemap shaders read the scene colour as 0.9 * scene + 0.1 * glare. The scene sample c gets a
     4-tap unsharp mask whose result is clamped to the min / max of the 5 taps (no halos, no new colours):
         out = clamp(c + K * (c - avg4), min5, max5)         K = SENT_SHARP, 0.0 = Off (out == c exactly)
-    The taps are one pixel away along screen x / y (the sample coordinate's own derivatives)."""
+    The taps are two pixels away along screen x / y (twice the sample coordinate's own derivatives)."""
     runtime = RUNTIME
     if not runtime and BAKED_SHARP == 0: return blob
     w = words(blob)
@@ -338,11 +338,12 @@ def patch_sharp(blob):
     i = hit
     ty, rid, img, coord = w[i+1], w[i+2], w[i+3], w[i+4]
     assert any(op == 23 and w[q+1] == ty and w[q+2] == f32 and w[q+3] == 4 for q, op, n in insns(w)), 'scene sample is not a float vec4'
-    ids = alloc(w, 30)
-    (c0, dx, dy, p1, p2, p3, p4, s1, s2, s3, s4, a1, a2, a3, av, d, ds, sh, m1, m2, m3, m4, n1, n2, n3, n4, lo, hi, t1, t2) = ids
+    ids = alloc(w, 32)
+    (dx0, dy0, c0, dx, dy, p1, p2, p3, p4, s1, s2, s3, s4, a1, a2, a3, av, d, ds, sh, m1, m2, m3, m4, n1, n2, n3, n4, lo, hi, t1, t2) = ids
     new = []
     new += I(OP_SAMPLE, ty, c0, img, coord)
-    new += I(OP_DPDX, v2, dx, coord) + I(OP_DPDY, v2, dy, coord)
+    new += I(OP_DPDX, v2, dx0, coord) + I(OP_DPDY, v2, dy0, coord)
+    new += I(OP_FADD, v2, dx, dx0, dx0) + I(OP_FADD, v2, dy, dy0, dy0)      # taps 2 px away: the TAA upscale blur is ~2 px wide
     new += I(OP_FADD, v2, p1, coord, dx) + I(OP_FSUB, v2, p2, coord, dx)
     new += I(OP_FADD, v2, p3, coord, dy) + I(OP_FSUB, v2, p4, coord, dy)
     for pid, sid in ((p1, s1), (p2, s2), (p3, s3), (p4, s4)):

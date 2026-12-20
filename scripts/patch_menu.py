@@ -14,7 +14,7 @@ New row (a type-35 cycler like the existing ones):  REMOVE GRAIN  (Off / On).
   * Row/value labels use phrase ids 0x2000.. served by a hook on the phrase lookup (0x2fc988); supersedes
     the small "120" hook from patch_fps.py (the "120" string is in the new table too).
 All code goes in a new R+X PT_LOAD (the unused PT_NOTE header re-used, bytes appended to the file). Sites verified for v3.0.3 (versionCode 20) and v3.0.4 (versionCode 22).
-SHARP IMAGE row (third new row, after RENDER DISTANCE): a type-35 Off / On cycler (same labels as REMOVE GRAIN). Its value (0 / 1) is kept in the third byte of the grain word of P3Patch.ini. The shader hook also replaces a second sentinel float (SENT_SHARP, written by patch_shaders.py into the Tonemap shaders) with the sharpen strength: 0.0 = Off (shaders behave exactly as before), 1.2 = On.
+SHARP IMAGE row (third new row, after RENDER DISTANCE): a type-35 Off / On cycler (same labels as REMOVE GRAIN). Its value (0 / 1) is kept in the third byte of the grain word of P3Patch.ini. The shader hook also replaces a second sentinel float (SENT_SHARP, written by patch_shaders.py into the Tonemap shaders) with the sharpen strength: 0.0 = Off (shaders behave exactly as before), 2.0 = On.
 RENDER DISTANCE row (second new row, after REMOVE GRAIN): a type-39 slider 25..100 % (step 1, default 100, an int at the row's value pointer, same as Resolution (%)), applies live. Same idea as the AdarshMPro mod: a hook on
   the entry of the perspective-projection builder (fn with the `far < 50000` assert) scales the far plane: far' = min(far, max(min(far,50000)*pct/100, 10000)),
   so it never raises the far plane. The percent is stored in the second byte of the grain word of P3Patch.ini (0 / out of range = 100) (older files stay valid).
@@ -82,7 +82,7 @@ VAL_RD = 8                       # RENDER DISTANCE row value (u32 index) in the 
 VAL_SHARP = 12                   # SHARP IMAGE row value (u32 index 0 / 1) in the data header (stored in the third byte of the grain word of P3Patch.ini)
 SENT_SHARP = 0x7F8AB002          # NaN-pattern sentinel float (sharpen strength) written by patch_shaders.py (P3_RUNTIME=1)
 SHARP = ['Off', 'On']
-SHARP_S = [0.0, 1.2]             # strength K per index (0.0 = shaders do exactly what they did before)
+SHARP_S = [0.0, 2.0]             # strength K per index (0.0 = shaders do exactly what they did before)
 ID_ROW3 = 0x2003
 ROW3_NAME = 'SHARP IMAGE'
 ROW2_NAME = 'Render Distance'
