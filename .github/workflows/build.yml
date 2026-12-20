@@ -59,6 +59,12 @@ jobs:
           ls -la input
           [ "$(ls input/*.apks | wc -l)" -eq 1 ] || { echo "::error::expected exactly one .apks on release $TAG"; exit 1; }
 
+      - name: Install spirv-tools (FPS BOOST shader variants)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq spirv-tools
+          spirv-opt --version | head -1
+
       - name: Fetch apktool (latest release, version is logged)
         run: |
           mkdir -p tools

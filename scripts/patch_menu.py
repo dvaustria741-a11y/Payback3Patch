@@ -18,7 +18,12 @@ SHARP IMAGE row (third new row, after RENDER DISTANCE): a type-35 Off / On cycle
 RENDER DISTANCE row (second new row, after REMOVE GRAIN): a type-39 slider 25..100 % (step 1, default 100, an int at the row's value pointer, same as Resolution (%)), applies live. Same idea as the AdarshMPro mod: a hook on
   the entry of the perspective-projection builder (fn with the `far < 50000` assert) scales the far plane: far' = min(far, max(min(far,50000)*pct/100, 10000)),
   so it never raises the far plane. The percent is stored in the second byte of the grain word of P3Patch.ini (0 / out of range = 100) (older files stay valid).
-Env: P3_RUNTIME (default 1, 0 = off), P3_MENU_PARTS (hex mask for bisecting a crash, default 3f).
+FPS BOOST row (fourth new row, after SHARP IMAGE, v3.0.4 only): a type-35 Off / On cycler. Its value (0 / 1) is kept in the fourth byte of the grain word of
+  P3Patch.ini. Off = the stock shaders, bit-exact. On = scripts/patch_licm.py's replacement modules: the hook in front of vkCreateShaderModule looks the
+  module up by (codeSize, FNV-1a hash of its words) in a table appended to this cave by patch_licm.py, mallocs a copy of the replacement, memcpys it in and
+  points pCreateInfo->pCode / codeSize at the copy before the sentinel replacement loop runs. Applies after a restart. The table pointer slot is the first
+  8 bytes of the cave (0 = no table, nothing is swapped); P3_LICM=0 removes the row and the swap code.
+Env: P3_RUNTIME (default 1, 0 = off), P3_MENU_PARTS (hex mask for bisecting a crash, default df), P3_LICM (default 1, 0 = no FPS BOOST row).
 """
 import os, struct, sys, zipfile
 
@@ -84,6 +89,11 @@ SENT_SHARP = 0x7F8AB002          # NaN-pattern sentinel float (sharpen strength)
 SHARP = ['Off', 'On']
 SHARP_S = [0.0, 2.0]             # strength K per index (0.0 = shaders do exactly what they did before)
 ID_ROW3 = 0x2003
+ID_ROW4 = 0x2004
+ROW4_NAME = 'FPS BOOST'
+LICM_MAGIC = 0x4D43494C            # 'LICM': marks a cave that has the FPS BOOST swap code (first 16 bytes of the cave: [u64 table offset][magic][0])
+HAS_LICM = False                   # set by use_version (v3.0.4 and P3_LICM != 0)
+VAL_LICM = 0                       # row value (u32 0 / 1) in the data header, set by use_version
 ROW3_NAME = 'SHARP IMAGE'
 ROW2_NAME = 'Render Distance'
 RD_MIN, RD_MAX = 25, 100   # 25% of the 40000 far plane = 10000: the sky dome (~4.2km) and the sun must stay inside it
@@ -140,6 +150,10 @@ def fsub_s(sd, sn, sm): return 0x1E203800 | (sm << 16) | (sn << 5) | sd
 def fmadd_s(sd, sn, sm, sa): return 0x1F000000 | (sm << 16) | (sa << 10) | (sn << 5) | sd     # sd = sa + sn*sm
 def fcmp_s(sn, sm): return 0x1E202000 | (sm << 16) | (sn << 5)
 def fcmp_zero_s(sn): return 0x1E202008 | (sn << 5)
+def eor_w(rd, rn, rm): return 0x4A000000 | (rm << 16) | (rn << 5) | rd
+def mul_w(rd, rn, rm): return 0x1B007C00 | (rm << 16) | (rn << 5) | rd                  # madd wd, wn, wm, wzr
+def cmp_x(rn, rm): return 0xEB00001F | (rm << 16) | (rn << 5)
+def mov_w(rd, rm): return 0x2A0003E0 | (rm << 16) | rd
 RET = 0xD65F03C0
 MOV_FP = 0x910003FD                                 # add x29, sp, #0
 NOP = 0xD503201F
@@ -194,6 +208,8 @@ def f32bits(x): return struct.unpack('<I', struct.pack('<f', x))[0]
 def build():
     """Returns (cave_bytes_dict, patches) as list of (vaddr, bytes) writes to the .so file image."""
     a = Asm(CAVE)
+    if HAS_LICM:                                         # fixed slot at the cave start (patch_licm.py fills it)
+        a.label('licm_off'); a.w(0); a.w(0); a.w(LICM_MAGIC); a.w(0)
     # ======================= ensure_loaded =======================
     a.label('ensure')
     a.w(stp_pre(29, 30, 31, -0x50)); a.w(MOV_FP)
@@ -218,6 +234,9 @@ def build():
     a.w(str_w(9, 19, VAL_RD)); a.label('skip_rd')
     a.w(ubfx_w(9, 8, 16, 8)); a.w(cmp_w_i(9, len(SHARP))); a.bcond(2, 'skip_sharp')   # b.hs
     a.w(str_w(9, 19, VAL_SHARP)); a.label('skip_sharp')
+    if HAS_LICM:
+        a.w(ubfx_w(9, 8, 24, 8)); a.w(cmp_w_i(9, len(GRAIN))); a.bcond(2, 'skip_licm')   # b.hs
+        a.w(str_w(9, 19, VAL_LICM)); a.label('skip_licm')
     a.w(ldr_w(8, 31, 0x38)); a.w(str_w(8, 19, FPS_OFF))
     a.label('ens_close'); a.w(mov_x(0, 20)); a.bl(F_CLOSE)
     a.label('ens_done')
@@ -244,9 +263,15 @@ def build():
         a.w(movz_w(8, ID_ROW3)); a.w(str_w(8, 13, 52))
         a.adr(8, 'opt_grain'); a.w(str_x(8, 13, 56))
         a.w(add_x_i(8, 11, VAL_SHARP)); a.w(str_x(8, 13, 64))
+        if HAS_LICM:
+            a.w(movz_w(8, 35)); a.w(str_w(8, 13, 72))                  # fourth new row: FPS BOOST (type 35 cycler, same Off / On labels)
+            a.w(movz_w(8, ID_ROW4)); a.w(str_w(8, 13, 76))
+            a.adr(8, 'opt_grain'); a.w(str_x(8, 13, 80))
+            a.w(add_x_i(8, 11, VAL_LICM)); a.w(str_x(8, 13, 88))
         a.addr(9, term)
+        endoff = 72 + (24 if HAS_LICM else 0)
         for q in range(6):                       # end row (type 34) + the back-link row (type 1 -> parent node) that follows it
-            a.w(ldr_x(10, 9, 8 * q)); a.w(str_x(10, 13, 72 + 8 * q))
+            a.w(ldr_x(10, 9, 8 * q)); a.w(str_x(10, 13, endoff + 8 * q))
     a.label('bt_ret'); a.w(RET)
 
     # ======================= init_array constructor: build the table before anything runs =======================
@@ -268,7 +293,9 @@ def build():
     a.label('sv_live'); a.addr(8, FPS_IDX); a.w(ldr_w(0, 8, 0)); a.bl(FPS_GET)
     a.label('sv_fps'); a.w(str_w(0, 31, 0x28)); a.w(str_w(0, 19, FPS_OFF))
     a.w(ldr_w(8, 19, VAL_GRAIN)); a.w(ldr_w(9, 19, VAL_RD)); a.w(orr_w_lsl(8, 8, 9, 8))
-    a.w(ldr_w(9, 19, VAL_SHARP)); a.w(orr_w_lsl(8, 8, 9, 16)); a.w(str_w(8, 31, 0x20 + VAL_GRAIN))
+    a.w(ldr_w(9, 19, VAL_SHARP)); a.w(orr_w_lsl(8, 8, 9, 16))
+    if HAS_LICM: a.w(ldr_w(9, 19, VAL_LICM)); a.w(orr_w_lsl(8, 8, 9, 24))
+    a.w(str_w(8, 31, 0x20 + VAL_GRAIN))
     a.adr(0, 'fname'); a.w(movz_w(1, 3)); a.bl(F_OPEN); a.cbz(0, 'sv_done')
     a.w(mov_x(20, 0)); a.w(add_x_i(1, 31, 0x20)); a.w(movz_w(2, 12)); a.bl(F_WRITE)
     a.w(mov_x(0, 20)); a.bl(F_CLOSE)
@@ -298,6 +325,8 @@ def build():
     a.w(stp_pre(29, 30, 31, -0x50)); a.w(MOV_FP)
     a.w(stp_off(0, 1, 31, 0x10)); a.w(stp_off(2, 3, 31, 0x20))
     a.bl('ensure')
+    if HAS_LICM and PARTS & 0x80:
+        a.w(ldr_x(0, 31, 0x18)); a.bl('licm_swap')       # FPS BOOST On: pCreateInfo -> a malloc'd copy of the replacement module (or unchanged)
     a.w(ldr_x(1, 31, 0x18))                              # x1 = VkShaderModuleCreateInfo*
     a.w(ldr_x(9, 1, 0x20)); a.w(ldr_x(10, 1, 0x18)); a.w(lsr_x(10, 10, 2))
     a.cbz(9, 'hs_done'); a.cbz(10, 'hs_done')
@@ -314,6 +343,35 @@ def build():
     a.label('hs_done')
     a.w(ldp_off(0, 1, 31, 0x10)); a.w(ldp_off(2, 3, 31, 0x20)); a.w(ldp_post(29, 30, 31, 0x50))
     a.b(PLT_CREATE_SHADER)
+
+    if HAS_LICM:
+        # ======================= licm_swap(x0 = VkShaderModuleCreateInfo*) =======================
+        # Table (patch_licm.py): [u32 count][u32 bytes][8 pad], then count x {u32 codeSize, u32 fnv1a, u32 newSize, u32 offset from table start}.
+        a.label('licm_swap')
+        a.w(stp_pre(29, 30, 31, -0x60)); a.w(MOV_FP)
+        a.w(stp_off(19, 20, 31, 0x10)); a.w(stp_off(21, 22, 31, 0x20)); a.w(stp_off(23, 24, 31, 0x30))
+        a.w(mov_x(19, 0))
+        a.addr(8, BSS); a.w(ldr_w(9, 8, VAL_LICM)); a.cbz_w(9, 'ls_done')               # Off: stock shaders
+        a.adr(8, 'licm_off'); a.w(ldr_x(9, 8, 0)); a.cbz(9, 'ls_done'); a.w(add_x_lsl(20, 8, 9, 0))   # x20 = table (0 = none appended)
+        a.w(ldr_x(21, 19, 0x20)); a.w(ldr_x(22, 19, 0x18)); a.cbz(21, 'ls_done'); a.cbz(22, 'ls_done')   # x21 = pCode, x22 = codeSize
+        a.w(ldr_w(24, 20, 0)); a.w(add_x_i(23, 20, 16))                                   # x24 = entries left, x23 = entry
+        a.label('ls_loop'); a.cbz_w(24, 'ls_done')
+        a.w(ldr_w(11, 23, 0)); a.w(cmp_x(22, 11)); a.bcond(1, 'ls_next')                  # size differs
+        a.w(mov_x(0, 21)); a.w(lsr_x(1, 22, 2)); a.bl('licm_hash')
+        a.w(ldr_w(11, 23, 4)); a.w(cmp_w(0, 11)); a.bcond(0, 'ls_found')                  # same size and hash: this module
+        a.label('ls_next'); a.w(add_x_i(23, 23, 16)); a.w(subs_w_i(24, 24, 1)); a.b('ls_loop')
+        a.label('ls_found')
+        a.w(ldr_w(22, 23, 8)); a.w(ldr_w(11, 23, 12)); a.w(add_x_lsl(21, 20, 11, 0))      # x22 = new size, x21 = replacement
+        a.w(mov_x(0, 22)); a.bl(PLT_MALLOC); a.cbz(0, 'ls_done')                           # malloc failed: keep the stock module
+        a.w(mov_x(23, 0)); a.w(mov_x(1, 21)); a.w(mov_x(2, 22)); a.bl(PLT_MEMCPY)
+        a.w(str_x(22, 19, 0x18)); a.w(str_x(23, 19, 0x20))                                 # codeSize, pCode
+        a.label('ls_done')
+        a.w(ldp_off(19, 20, 31, 0x10)); a.w(ldp_off(21, 22, 31, 0x20)); a.w(ldp_off(23, 24, 31, 0x30)); a.w(ldp_post(29, 30, 31, 0x60)); a.w(RET)
+        # licm_hash(x0 = words, x1 = count) -> w0 = FNV-1a over the u32 words (leaf; x0-x2, x8, x9 only)
+        a.label('licm_hash')
+        a.w(movz_w(8, 0x9DC5)); a.w(movk_w(8, 0x811C, 16)); a.w(movz_w(9, 0x0193)); a.w(movk_w(9, 0x0100, 16))
+        a.label('lh_loop'); a.w(ldr_w_post(2, 0, 4)); a.w(eor_w(8, 8, 2)); a.w(mul_w(8, 8, 9)); a.w(subs_x_i(1, 1, 1)); a.bcond(1, 'lh_loop')
+        a.w(mov_w(0, 8)); a.w(RET)
 
     # ======================= hook: perspective projection builder entry (RENDER DISTANCE) =======================
     a.label('h_proj')
@@ -391,6 +449,7 @@ def build():
     for k, s in enumerate(GRAIN): ent[ID_OPT - 0x2000 + k] = s.encode()
     ent[ID_ROW2 - 0x2000] = ROW2_NAME.encode()
     ent[ID_ROW3 - 0x2000] = ROW3_NAME.encode()
+    if HAS_LICM: ent[ID_ROW4 - 0x2000] = ROW4_NAME.encode()
     blob = b''
     for s in ent:
         assert len(s) <= 15, s
@@ -426,6 +485,8 @@ CFG304 = dict(
     CTOR0_SLOT=0x5ca630,
     FPS_LOAD_CALL=0x37dd2c, FPS_FN=0x180918, FPS_IDX=0x42720e0, FPS_GET=0x1808bc,
     PROJ_FN=0x17c2c0, OBJ_FN=0x1534d0, CAM=0x427e098,
+    LICM=dict(PLT_MALLOC=0x5b3910, PLT_MEMCPY=0x5b37f0, LOADER=0x165c7c, LOADER_WORD0=0xA9BA7BFD,
+              SITES=((0x165ea8, 0x5b3910), (0x165ed4, 0x5b3910), (0x165ee4, 0x5b37f0))),   # shader loader: malloc(size+1), memcpy(dst, src, size)
 )
 CFG303 = dict(
     CAVE=CAVE, BSS_OLD_END=BSS_OLD_END, MEMSZ_OLD=0x4da8a58,
@@ -436,7 +497,7 @@ CFG303 = dict(
     F_OPEN=F_OPEN, F_READ=F_READ, F_WRITE=F_WRITE, F_CLOSE=F_CLOSE,
     CTOR0_SLOT=0x5c92d0,
     FPS_LOAD_CALL=FPS_LOAD_CALL, FPS_FN=FPS_FN, FPS_IDX=FPS_IDX, FPS_GET=FPS_GET,
-    PROJ_FN=0x17bd28, OBJ_FN=None, CAM=None,
+    PROJ_FN=0x17bd28, OBJ_FN=None, CAM=None, LICM=None,
 )
 
 
@@ -447,20 +508,27 @@ def use_version(d):
            w(d, cfg['SAVE_FN']) == 0xA9BC7BFD:
             g = globals()
             g.update(cfg)
+            g['HAS_LICM'] = bool(cfg['LICM']) and os.environ.get('P3_LICM', '1') != '0'
+            if g['HAS_LICM']:
+                g.update(cfg['LICM'])
+                g['NROWS'] = 18 + 1
+                g['FPS_OFF'] = 0x10 + 2 * g['NROWS'] * 24
+                g['VAL_LICM'] = g['FPS_OFF'] + 4              # after the saved FPS word, below the radio words at +0x400
+                assert g['VAL_LICM'] + 4 <= 0x400
             g['BSS'] = cfg['BSS_OLD_END']
             g['BSS_TABLE'] = g['BSS'] + 0x10
-            g['BSS_TABLE2'] = g['BSS_TABLE'] + NROWS * 24
+            g['BSS_TABLE2'] = g['BSS_TABLE'] + g['NROWS'] * 24
             g['NODE_PTR_FILEOFF'] = cfg['NODE_PTR_VADDR'] + DATA_DELTA
             g['NODE_PTR2_FILEOFF'] = cfg['NODE_PTR2_VADDR'] + DATA_DELTA
             g['CTOR0_FILEOFF'] = cfg['CTOR0_SLOT'] + DATA_DELTA
             g['CTOR0_ORIG'] = struct.unpack_from('<Q', d, g['CTOR0_FILEOFF'])[0]
-            assert g['BSS'] % 8 == 0 and (g['BSS'] & 0xFFF) + 0x10 + 2 * NROWS * 24 + 0x300 <= 0x2000
+            assert g['BSS'] % 8 == 0 and (g['BSS'] & 0xFFF) + 0x10 + 2 * g['NROWS'] * 24 + 0x300 <= 0x2000
             assert g['CAVE'] > g['BSS'] + 0x1000 and g['CAVE'] % SEG_ALIGN == 0
             return
     raise AssertionError('unsupported libpayback3.so (not v3.0.3 / v3.0.4)')
 
 
-PARTS = int(os.environ.get('P3_MENU_PARTS', '5f'), 16)   # 40 object draw distance (v3.0.4), 1 row+table, 2 phrase hook, 4 shader hook (S sentinel), 10 save/load, 20 far-plane scaling (projection hook; OFF by default: it blacked out the sky, the lower the slider the bigger the black area; set P3_MENU_PARTS=7f to test it)
+PARTS = int(os.environ.get('P3_MENU_PARTS', 'df'), 16)   # 80 FPS BOOST swap code (v3.0.4), 40 object draw distance (v3.0.4), 1 row+table, 2 phrase hook, 4 shader hook (S sentinel), 10 save/load, 20 far-plane scaling (projection hook; OFF by default: it blacked out the sky, the lower the slider the bigger the black area; set P3_MENU_PARTS=7f to test it)
 
 
 def patch_so(data):
@@ -478,6 +546,9 @@ def patch_so(data):
     assert w(d, PROJ_FN) == PROJ_FIRST and d[PROJ_FN + 4:PROJ_FN + 4 + len(PROJ_SIG)] == PROJ_SIG, 'projection fn changed'
     if OBJ_FN:
         assert tuple(w(d, OBJ_FN + 4 * i) for i in range(3)) == OBJ_SIGWORDS, 'object batch fn changed'
+    if HAS_LICM:
+        assert w(d, LOADER) == LOADER_WORD0, 'shader loader prologue changed'
+        for site, plt in SITES: assert w(d, site) == bl_(site, plt), 'shader loader malloc / memcpy call changed at %x' % site
     nt = struct.unpack_from('<IIQQQQQQ', d, PHDR_NOTE)
     assert nt[0] == 4 and nt[2] == 0x238 and nt[5] == 0xbc, 'phdr #8 is not the PT_NOTE we expect'
     words, L = build()
@@ -516,7 +587,7 @@ def patch_apk(apk):
             data = zi.read(info.filename)
             if info.filename == LIB:
                 data = patch_so(data)
-                print('patched', LIB, 'Graphics rows: REMOVE GRAIN, RENDER DISTANCE, SHARP IMAGE')
+                print('patched', LIB, 'Graphics rows: REMOVE GRAIN, RENDER DISTANCE, SHARP IMAGE' + (', FPS BOOST' if HAS_LICM else ''))
             zo.writestr(info, data, compress_type=info.compress_type)
     os.replace(out, apk)
 
