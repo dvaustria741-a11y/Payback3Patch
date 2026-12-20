@@ -13,6 +13,8 @@ switches them off:
   * FogLight*: the sub-cell ray jitter of the headlight fog (hash of fragCoord + frame)
   * TerrainNear*, TerrainMid*: the stochastic pick between terrain texture layers, Fract(... + frame)
   * ParticleAlphaTest*: the alpha-test dither threshold of particles, Fract(... + frame)
+  * FogScatter_comp*: the blue-noise texel that jitters the volumetric fog samples
+  * ObjPaint*, SkinnedVehiclePaint*, EnvGlass*, SharedGlass*, ObjAltEmissive2Post*, Water*, PoolWater*: same Fract(... + frame) dither
   * Env/ObjAlphaTest*, EnvUndergrowth*, EnvTreeImposter*: the per-pixel front/back lighting pick of leaves, Fract(... + frame)
 Each noise value x becomes  x*S + C*(1-S)  (C = a fixed mid value): S = 1.0 is bit-exact the original shader, S = 0.0 is
 a constant, i.e. no noise at all. No extra texture reads, a few ALU ops per pixel.
@@ -196,7 +198,8 @@ def patch_indirect_noise(blob):
 
 
 FRAME_NOISE_PREFIXES = ('Light_Spot', 'EnvAlphaTest_frag', 'EnvTreeImposter_frag', 'EnvUndergrowth_frag', 'ObjAlphaTestWind_frag',
-                         'TerrainNear_frag', 'TerrainMid_frag', 'ParticleAlphaTest_frag')
+                         'TerrainNear_frag', 'TerrainMid_frag', 'ParticleAlphaTest_frag', 'ObjPaint_frag', 'SkinnedVehiclePaint_frag',
+                         'EnvGlass_frag', 'SharedGlass_frag', 'ObjAltEmissive2Post_frag', 'Water_frag', 'PoolWater_frag')
 FOG_PREFIXES = ('FogLight_frag', 'FogLightShadowed_frag')
 
 
@@ -231,13 +234,13 @@ def patch_frame_fract(blob):
                         targets.add(ins[j+1][0])
                     break
         if r2 and r2 in w[i+3:i+5]:
-            for j in range(k+1, min(k+16, len(ins))):
-                if is_fract(w, *ins[j]):
-                    fi = ins[j][0]
-                    prev = ins[j-1]
-                    if prev[1] == OP_FADD and w[prev[0]+2] == w[fi+5]:
-                        targets.add(fi)
-                    break
+            dep = {w[i+2]}
+            for j in range(k+1, min(k+41, len(ins))):
+                ji, jop, jn = ins[j]
+                if is_fract(w, ji, jop, jn):
+                    if w[ji+5] in dep: targets.add(ji)
+                elif jop in (OP_FADD, OP_FSUB, OP_FMUL) and jn == 5 and (w[ji+3] in dep or w[ji+4] in dep):
+                    dep.add(w[ji+2])
     if not targets: return blob
     edits = []
     for fi in sorted(targets):
@@ -273,6 +276,33 @@ def patch_fog_jitter(blob):
     return struct.pack('<%dI' % len(w), *w)
 
 
+def patch_fog_scatter_noise(blob):
+    """FogScatter compute (volumetric light fog): a blue-noise texel (ImageFetch at (gid + 7*z) & 63) jitters the froxel
+    sample position and depth. The fetched vec4 becomes  fetch*S + 0.5*(1-S)."""
+    if not RUNTIME and not BAKED_REMOVE: return blob
+    w = words(blob)
+    f32 = f32_id(w)
+    i32 = next(w[i+1] for i, op, n in insns(w) if op == 21 and w[i+2] == 32 and w[i+3] == 1)
+    c63 = next((w[i+2] for i, op, n in insns(w) if op == 44 and n == 5 and w[i+3] == w[i+4]
+                and any(o2 == 43 and w[j+2] == w[i+3] and w[j+1] == i32 and w[j+3] == 63 for j, o2, m in insns(w))), None)
+    if not c63: return blob
+    ands = {w[i+2] for i, op, n in insns(w) if op == 199 and c63 in w[i+4:i+5]}
+    hits = [i for i, op, n in insns(w) if op == 95 and n == 7 and w[i+4] in ands]
+    assert len(hits) == 1, 'expected one fog blue-noise fetch, got %d' % len(hits)
+    ty = w[hits[0]+1]
+    assert any(op == 23 and w[i+1] == ty and w[i+2] == f32 and w[i+3] == 4 for i, op, n in insns(w)), 'fetch is not a float vec4'
+    c_half = const_f32_bits(w, f32bits(0.5))
+    S, one = grain_consts(w)
+    cv, = alloc(w)
+    w[first_function(w):first_function(w)] = I(44, ty, cv, c_half, c_half, c_half, c_half)
+    h = next(i for i, op, n in insns(w) if op == 95 and n == 7 and w[i+4] in ands)
+    rid = w[h+2]
+    tmp, = alloc(w)
+    fetch = w[h:h+7]; fetch[2] = tmp
+    w[h:h+7] = fetch + blend(w, ty, OP_VTS, tmp, cv, rid, S, one)
+    return struct.pack('<%dI' % len(w), *w)
+
+
 PATCHES = {
     'TonemapLens_frag.spv': patch_motion_noise,
     'TonemapLens_frag_EDR.spv': patch_motion_noise,
@@ -294,7 +324,7 @@ def main(path):
         ent.append([no, off, sz, nm])
     order = sorted(range(cnt), key=lambda k: ent[k][1])
     base = ent[order[0]][1]
-    blobs = {}; done = set(); n_light = n_ind = n_frame = n_fog = 0
+    blobs = {}; done = set(); n_light = n_ind = n_frame = n_fog = n_scat = 0
     for k in order:
         no, off, sz, nm = ent[k]
         b = d[off:off+sz]
@@ -302,6 +332,10 @@ def main(path):
             b = PATCHES[nm](b); done.add(nm); print('patched', nm, sz, '->', len(b))
         if nm.startswith('IndirectPass_comp'):
             b = patch_indirect_noise(b); n_ind += 1; print('indirect', nm, sz, '->', len(b))
+        if nm.startswith('FogScatter_comp'):
+            nb = patch_fog_scatter_noise(b)
+            if nb is not b: n_scat += 1; print('fog scatter', nm, len(b), '->', len(nb))
+            b = nb
         if nm.endswith('_frag.spv') or '_frag_' in nm:
             if nm.startswith(FRAME_NOISE_PREFIXES):
                 nb = patch_frame_fract(b)
@@ -318,7 +352,8 @@ def main(path):
         blobs[k] = b
     assert done == set(PATCHES), 'missing: %s' % (set(PATCHES) - done)
     assert n_ind == 8, 'expected 8 IndirectPass modules, got %d' % n_ind
-    assert n_frame >= 29, 'expected the spot-light and foliage modules to be patched, got %d' % n_frame
+    assert n_frame >= 38, 'expected the spot-light and foliage modules to be patched, got %d' % n_frame
+    assert n_scat == 2, 'expected 2 FogScatter modules, got %d' % n_scat
     assert n_fog >= 4, 'expected the fog-light modules to be patched, got %d' % n_fog
     assert n_light >= 30, 'expected the directional light modules to be patched, got %d' % n_light
     out = bytearray(d[:base]); pos = base
