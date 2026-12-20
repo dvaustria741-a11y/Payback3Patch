@@ -1,21 +1,20 @@
 #!/usr/bin/env python3
-"""Patch libpayback3.so (arm64) inside split_config.arm64_v8a.apk: in-game radio panel (step 2 of the radio feature).
+"""Patch libpayback3.so (arm64) inside split_config.arm64_v8a.apk: in-game radio panel (v3.0.4 only, runs after patch_menu.py).
 
-What it does (v3.0.4 only, runs after patch_menu.py; independent of patch_radio.py):
+Same approach as the AdarshMPro mod: tap the game's own radio button in the vehicle HUD and the panel opens.
   * Appends tools/radio_ui/radio_ui.c (committed build: assets/radio_ui.bin) to the menu cave (phdr #8, R+X PT_LOAD at CAVE).
-  * Replaces the `bl 0x325d54` (gameplay render; its result is the loop-continue flag) at 0x327e2c in the per-frame game loop
-    0x327ad0 with a call to the blob. Unless the pause screen is up (byte 0x2f52745; 0x1f6d00 is the pause screen draw), the
-    blob reads taps (consumed when they hit the panel), draws the open button / panel with the sprites patch_radio_atlas.py
-    put in the UI atlas, then runs the original 0x325d54 and returns its result.
-  * The panel state lives in the zero page patch_menu.py added after .bss (BSS_OLD_END + 0x500, 20 bytes).
-  * The panel picks a song with the same route as patch_radio.py (current station's track = chosen song, elapsed = 0,
-    stop stream). Colour byte order switches: P3_RADIO_SWAPV=1 / P3_RADIO_SWAPT=1 (vertex colours / text colours).
-Env: P3_RADIO_UI (default 1, 0 = off). Static analysis only: not tested in game.
+  * 0x2135c8  `bl 0x20bf7c` (vehicle HUD draw, x0 = vehicle) -> radio_ui_hook: runs the original, then draws the panel with the
+              game's own filled-rect / text functions (no atlas sprites).
+  * 0x20b140  `bl 0x1c3580` (radio button tap: next station) -> radio_ui_tap: toggles the panel, station unchanged. The panel has
+              its own STATION button that calls 0x1c3580.
+  * 0x327e2c  `bl 0x325d54` (frame loop) -> radio_ui_tick: frame counter, closes the panel after leaving the vehicle.
+  * Panel state lives in the zero page patch_menu.py added after .bss (BSS_OLD_END + 0x500). Song pick route is the same as
+    patch_radio.py (station track = chosen song, elapsed = 0, stop stream). P3_RADIO_SWAPV=1 / P3_RADIO_SWAPT=1 swap colour byte order.
+Env: P3_RADIO_UI (default 1, 0 = off).
 """
-import hashlib, json, os, struct, subprocess, sys, zipfile
+import hashlib, json, os, struct, sys, zipfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-sys.path.insert(0, os.path.join(HERE, '..', 'tools', 'radio_ui'))
 import patch_menu as M
 from patch_menu import bl_, w, put
 
@@ -23,39 +22,28 @@ LIB = M.LIB
 PHDR_NOTE = M.PHDR_NOTE
 PHDR_LOAD3 = 0x40 + 3 * 0x38
 CAVE, BSS_OLD_END = 0x5380000, 0x537bed8
-GAME_SITE, GAME_FN = 0x327e2c, 0x325d54
-ST_OFF, ST_SIZE = 0x500, 0x20                 # radio_ui state inside patch_menu's zero page (patch_radio uses +0x400..+0x410)
+SITE_HUD, FN_HUD = 0x2135c8, 0x20bf7c
+SITE_TAP, FN_TAP = 0x20b140, 0x1c3580
+SITE_TICK, FN_TICK = 0x327e2c, 0x325d54
+ST_OFF, ST_SIZE = 0x500, 0x40                 # inside patch_menu's zero page (patch_radio uses +0x400..+0x410)
 CAVE_LIMIT = 0x3000 + 0x2000 + 0x4000
-
-
-def _deps():
-    try:
-        import numpy, PIL, scipy
-    except ImportError:
-        import importlib, tempfile
-        d = os.path.join(tempfile.gettempdir(), 'p3_pylibs')
-        subprocess.check_call([sys.executable, '-m', 'pip', 'install', '-q', '--target', d, 'numpy', 'pillow', 'scipy'])
-        sys.path.insert(0, d); importlib.invalidate_caches()
 
 
 def load_blob():
     meta = json.load(open(os.path.join(HERE, '..', 'assets', 'radio_ui.json')))
     blob = open(os.path.join(HERE, '..', 'assets', 'radio_ui.bin'), 'rb').read()
     assert hashlib.sha1(blob).hexdigest() == meta['sha1'] and len(blob) == meta['size'], 'radio_ui.bin does not match radio_ui.json'
-    _deps()
-    import gen_sprites_h
-    assert hashlib.sha1(gen_sprites_h.text().encode()).hexdigest() == meta['sprites_h'], \
-        'sprite layout changed: rebuild assets/radio_ui.bin with tools/radio_ui/build.py'
     return bytearray(blob), meta
 
 
-GUARDS = {0x325d54: 0x6DB733ED, 0x24ce30: 0x6DBC2BEB, 0x22d6bc: 0x6DB63BEF, 0x22cf0c: 0xFC1A0FE8, 0x1baf44: 0xA9BE7BFD,
-          0x1c35a4: 0xA9BE7BFD, 0x327e2c: 0x97FFF7CA}
+GUARDS = {0x2504a0: 0xF0001C48, 0x22d6bc: 0x6DB63BEF, 0x22cf0c: 0xFC1A0FE8, 0x1baf44: 0xA9BE7BFD, 0x1c91e0: 0xA9BD7BFD,
+          FN_TAP: 0x528000A8, FN_HUD: 0x6DB63BEF, FN_TICK: 0x6DB733ED}
+SITES = ((SITE_HUD, FN_HUD), (SITE_TAP, FN_TAP), (SITE_TICK, FN_TICK))
 
 
 def patch_so(data):
     d = bytearray(data)
-    if not (len(d) > 0x400000 and all(w(d, a) == v for a, v in GUARDS.items()) and w(d, GAME_SITE) == bl_(GAME_SITE, GAME_FN)):
+    if not (len(d) > 0x400000 and all(w(d, a) == v for a, v in GUARDS.items()) and all(w(d, s) == bl_(s, f) for s, f in SITES)):
         print('patch_radio_ui: lib is not v3.0.4, skipped'); return bytes(d)
     nt = struct.unpack_from('<IIQQQQQQ', d, PHDR_NOTE)
     if nt[0] == 4:
@@ -74,7 +62,9 @@ def patch_so(data):
     struct.pack_into('<I', blob, meta['cfg_swapt'], 1 if os.environ.get('P3_RADIO_SWAPT') == '1' else 0)
     d += blob
     struct.pack_into('<QQ', d, PHDR_NOTE + 32, filesz + len(blob), filesz + len(blob))
-    put(d, GAME_SITE, bl_(GAME_SITE, base))
+    put(d, SITE_HUD, bl_(SITE_HUD, base))
+    put(d, SITE_TAP, bl_(SITE_TAP, base + meta['tap_off']))
+    put(d, SITE_TICK, bl_(SITE_TICK, base + meta['tick_off']))
     return bytes(d)
 
 
@@ -85,7 +75,7 @@ def patch_apk(apk):
             data = zi.read(info.filename)
             if info.filename == LIB:
                 new = patch_so(data)
-                if new != data: print('patched', LIB, 'radio panel (hook at 0x327e2c)')
+                if new != data: print('patched', LIB, 'radio panel (vehicle HUD hook)')
                 data = new
             zo.writestr(info, data, compress_type=info.compress_type)
     os.replace(out, apk)

@@ -4,12 +4,10 @@ The committed .bin is what patch_radio_ui.py injects, so CI does not need the cr
 import json, os, re, subprocess, sys, tempfile, hashlib
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import gen_sprites_h
 OUT = os.path.join(HERE, '..', '..', 'assets')
 
 
 def main():
-    open(os.path.join(HERE, 'sprites.h'), 'w').write(gen_sprites_h.text())
     t = tempfile.mkdtemp()
     elf, binf = os.path.join(t, 'r.elf'), os.path.join(t, 'r.bin')
     subprocess.check_call(['aarch64-linux-gnu-gcc', '-O2', '-mcmodel=tiny', '-fno-pic', '-fno-plt', '-ffreestanding', '-fno-builtin',
@@ -24,8 +22,8 @@ def main():
     data += b'\0' * (-len(data) % 16)
     assert sym['radio_ui_hook'] == 0
     open(os.path.join(OUT, 'radio_ui.bin'), 'wb').write(data)
-    meta = dict(size=len(data), cfg_swapv=sym['cfg_swapv'], cfg_swapt=sym['cfg_swapt'], cfg_vaddr=sym['cfg_vaddr'], sha1=hashlib.sha1(data).hexdigest(),
-                sprites_h=hashlib.sha1(open(os.path.join(HERE, 'sprites.h'), 'rb').read()).hexdigest())
+    meta = dict(size=len(data), cfg_swapv=sym['cfg_swapv'], cfg_swapt=sym['cfg_swapt'], cfg_vaddr=sym['cfg_vaddr'], tap_off=sym['radio_ui_tap'],
+                tick_off=sym['radio_ui_tick'], sha1=hashlib.sha1(data).hexdigest())
     json.dump(meta, open(os.path.join(OUT, 'radio_ui.json'), 'w'), indent=1)
     print(meta)
 

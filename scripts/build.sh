@@ -53,9 +53,6 @@ python3 "$ROOT/scripts/patch_shaders.py" "$WORK/stage/base.apk"
 # Custom male player-character animations (from the AdarshMPro mod). P3_ANIM=0 disables.
 python3 "$ROOT/scripts/patch_anim.py" "$WORK/stage/base.apk"
 
-# Radio panel sprites added to the UI atlas (FE.amct, free area only). P3_RADIO_ATLAS=0 disables.
-python3 "$ROOT/scripts/patch_radio_atlas.py" "$WORK/stage/base.apk"
-
 # Play the jump clip while walking/running too (the game only plays it when standing still). P3_RUNJUMP=0 disables.
 python3 "$ROOT/scripts/patch_jump.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
@@ -73,7 +70,7 @@ python3 "$ROOT/scripts/patch_menu.py" "$WORK/stage/split_config.arm64_v8a.apk"
 # Play a song: write its 4-digit number (see tools/radio/README.md) into P3Radio.txt next to P3Patch.ini.
 python3 "$ROOT/scripts/patch_radio.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
-# In-game radio panel (hook in the per-frame HUD draw; needs the atlas sprites). P3_RADIO_UI=0 disables.
+# In-game radio panel (opened by the stock radio button; drawn from the vehicle HUD with the game's own rect/text functions). P3_RADIO_UI=0 disables.
 python3 "$ROOT/scripts/patch_radio_ui.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
 # 16 KB page alignment needs build-tools 35+; fall back to 4 KB page alignment.
