@@ -78,6 +78,90 @@ camera_btn_hook:
     ldp x29, x30, [sp], #64
     ret
 .balign 16
+veh_flag:
+    mov x0, x20
+    adr x9, cfg_vaddr
+    ldr w10, [x9]
+    sub x9, x9, x10
+    movz x10, #0xc458
+    movk x10, #0x537, lsl #16
+    add x9, x9, x10
+    mov w10, #1
+    strb w10, [x9]
+    ret
+.balign 16
+foot_hook:
+    stp x29, x30, [sp, #-64]!
+    mov x29, sp
+    str x27, [sp, #16]
+    str w1, [sp, #24]
+    str s0, [sp, #28]
+    str s1, [sp, #32]
+    adr x27, cfg_vaddr
+    ldr w17, [x27]
+    sub x27, x27, x17
+    CALL 0x24d374
+    movz x8, #0xc458
+    movk x8, #0x537, lsl #16
+    add x8, x27, x8
+    ldrb w9, [x8]
+    cbz w9, 1f
+    strb wzr, [x8]
+    b 9f
+1:
+    mov w0, #0x1a2
+    CALL 0x24da1c
+    str s0, [sp, #36]
+    fmov s1, #4.75000000
+    ldr s2, [sp, #28]
+    fmadd s2, s0, s1, s2
+    str s2, [sp, #40]
+    mov w0, #0x1a2
+    CALL 0x24da40
+    str s0, [sp, #44]
+    movz x8, #0xa9e0
+    movk x8, #0x5c, lsl #16
+    add x8, x27, x8
+    ldr x8, [x8]
+    ldr w9, [x8]
+    cbz w9, 3f
+    ldr s0, [sp, #40]
+    ldr s1, [sp, #32]
+    ldr s2, [sp, #36]
+    ldr s3, [sp, #44]
+    fcvtzs w0, s0
+    fcvtzs w1, s1
+    fcvtzs w2, s2
+    fcvtzs w3, s3
+    CALL 0x203ae0
+    tst w0, #0xff
+    b.eq 3f
+    mov w0, #0x20
+    mov w1, #0xac44
+    CALL 0x1c91e0
+    movz w8, #0x2014
+    movk w8, #0x427, lsl #16
+    add x8, x27, x8
+    ldr w9, [x8]
+    cmp w9, #0
+    cset w9, eq
+    str w9, [x8]
+    movz x8, #0xa9e0
+    movk x8, #0x5c, lsl #16
+    add x8, x27, x8
+    ldr x8, [x8]
+    str wzr, [x8]
+3:
+    ldr w1, [sp, #24]
+    ldr s0, [sp, #40]
+    ldr s1, [sp, #32]
+    mov w0, #0x1a4
+    CALL 0x24d374
+9:
+    ldr x27, [sp, #16]
+    ldp x29, x30, [sp], #64
+    ret
+.balign 16
 cfg_vaddr:
     .word 0
     .word 0

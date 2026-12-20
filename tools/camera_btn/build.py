@@ -16,7 +16,7 @@ def main():
     data = open(binf, 'rb').read()
     assert sym['camera_btn_hook'] == 0 and len(data) % 16 == 0
     open(os.path.join(OUT, 'camera_btn.bin'), 'wb').write(data)
-    meta = dict(size=len(data), cfg_vaddr=sym['cfg_vaddr'], sha1=hashlib.sha1(data).hexdigest())
+    meta = dict(size=len(data), cfg_vaddr=sym['cfg_vaddr'], veh_flag=sym['veh_flag'], foot_hook=sym['foot_hook'], sha1=hashlib.sha1(data).hexdigest())
     json.dump(meta, open(os.path.join(OUT, 'camera_btn.json'), 'w'), indent=1)
     print(meta)
 
