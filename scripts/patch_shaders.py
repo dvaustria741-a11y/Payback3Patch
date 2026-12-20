@@ -408,7 +408,8 @@ def patch_taa_recon(blob):
          the stock shader exactly."""
     runtime = RUNTIME
     native = os.environ.get('P3_NATIVE_RES', '0') == '1'
-    if not runtime and BAKED_SHARP == 0 and not native: return blob
+    nojit = os.environ.get('P3_NO_JITTER', '0') == '1'      # NO JITTER (patch_no_jitter.py): plain bilinear upsample for every pixel
+    if not runtime and BAKED_SHARP == 0 and not native and not nojit: return blob
     w = words(blob)
     f32 = f32_id(w)
     v2 = next((w[i+1] for i, op, n in insns(w) if op == 23 and w[i+2] == f32 and w[i+3] == 2), None)
@@ -461,6 +462,20 @@ def patch_taa_recon(blob):
         u = users[0]
         edits += [(gi + 5, 0, new), (u + (3 if w[u+3] == G else 4), 1, [soft]),
                   (oi + 5, 0, I(OP_VTS, v2, m2, M, om)), (mix[0] + 7, 1, [m2])]
+    if nojit:
+        # jitter is 0: no sub-pixel sample positions to snap to, so every pixel samples the low-res frame bilinearly at its own uv
+        # (FMix weight (1,1) instead of 1 - gate): same picture as a plain upscale, stable between frames
+        if not soft_on:
+            step = [(w[i+2]) for i, op, n in ins if op == OP_EXTINST and n == 7 and w[i+1] == v2 and w[i+4] == 48]
+            if len(step) != 1: return blob
+            fs = [(i, w[i+2]) for i, op, n in ins if op == OP_FSUB and n == 5 and w[i+1] == v2 and w[i+4] == step[0]]
+            if len(fs) != 1: return blob
+            oi, M = fs[0]
+            mix = [i for i, op, n in ins if op == OP_EXTINST and n == 8 and w[i+1] == v2 and w[i+4] == 46 and w[i+7] == M]
+            if len(mix) != 1: return blob
+            edits.append((mix[0] + 7, 1, [w[oi+3]]))
+        else:
+            edits = [(a, b, [w[oi+3]] if (a == mix[0] + 7) else c) for a, b, c in edits]
     apply_edits(w, edits)
     return struct.pack('<%dI' % len(w), *w)
 
