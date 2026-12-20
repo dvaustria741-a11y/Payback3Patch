@@ -391,7 +391,7 @@ def patch_taa_clip(blob):
     return struct.pack('<%dI' % len(w), *w)
 
 
-RECON = os.environ.get('P3_TAA_RECON', '1') != '0'     # 0 = no soft upsample weighting (the snap fix below stays)
+RECON = os.environ.get('P3_TAA_RECON', '0') == '1'     # OFF by default: it made motion blocky (2x2 point-sampled blocks); 1 = soft upsample weighting (the snap fix below stays)
 RECON_C = 14.0                                          # weight = exp(-C * |d|^2), d = distance (in 2x2 blocks) between pixel centre and this frame's jittered sample
 
 
