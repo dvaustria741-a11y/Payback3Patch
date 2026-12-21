@@ -20,7 +20,7 @@ nt = struct.unpack_from('<IIQQQQQQ', lib, M.PHDR_NOTE)
 cave_off, cave_sz = nt[2], nt[5]
 call = M.SHADER_CALLS[0]
 h_shader = call + 4 * (((M.w(lib, call) & 0x3FFFFFF) ^ 0x2000000) - 0x2000000)
-BSS, VAL_LICM, VAL_GRAIN, VAL_SHARP = M.BSS, M.VAL_LICM, M.VAL_GRAIN, M.VAL_SHARP
+BSS, VAL_LICM, VAL_GRAIN, VAL_SHARP, VAL_SHON = M.BSS, M.VAL_LICM, M.VAL_GRAIN, M.VAL_SHARP, M.VAL_SHON
 HEAP, STACK, CI, BUF = 0x10000000, 0x7F000000, 0x20000000, 0x30000000
 variants = None
 
@@ -28,14 +28,14 @@ variants = None
 def f32(x): return struct.unpack('<I', struct.pack('<f', x))[0]
 
 
-def run(module, on=True, grain=0, sharp=0, slot=None, malloc_fail=False, null_code=False):
+def run(module, on=True, grain=0, sharp=0, slot=None, sh=0, malloc_fail=False, null_code=False):
     uc = Uc(UC_ARCH_ARM64, UC_MODE_ARM)
     cave = bytearray(lib[cave_off:cave_off + cave_sz])
     if slot is not None: struct.pack_into('<Q', cave, 0, slot)
     uc.mem_map(M.CAVE, (cave_sz + 0xFFF) & ~0xFFF); uc.mem_write(M.CAVE, bytes(cave))
     uc.mem_map(BSS & ~0xFFF, 0x3000)
     uc.mem_write(BSS, struct.pack('<I', 3))                                   # bit0 loaded (ensure returns at once), bit1 table built
-    uc.mem_write(BSS + VAL_LICM, struct.pack('<I', 1 if on else 0))
+    uc.mem_write(BSS + VAL_LICM, struct.pack('<I', 1 if on else 0)); uc.mem_write(BSS + VAL_SHON, struct.pack('<I', sh))
     uc.mem_write(BSS + VAL_GRAIN, struct.pack('<I', grain)); uc.mem_write(BSS + VAL_SHARP, struct.pack('<I', sharp))
     uc.mem_map(0x5B3000, 0x3000)                                              # PLT area (stubs are intercepted)
     uc.mem_map(HEAP, 0x800000); uc.mem_map(STACK, 0x10000); uc.mem_map(CI, 0x1000); uc.mem_map(BUF, 0x400000)
@@ -74,32 +74,35 @@ def expect(module, grain, sharp):
 
 # the table the patch_licm step appended
 slot = struct.unpack_from('<Q', lib, cave_off)[0]
-tab = bytes(lib[cave_off + slot:cave_off + cave_sz])
-count, total = struct.unpack_from('<II', tab, 0)
+count, total = struct.unpack_from('<II', lib, cave_off + slot)
+tab = bytes(lib[cave_off + slot:cave_off + slot + total])
 entries = [struct.unpack_from('<IIII', tab, 16 + 16 * k) for k in range(count)]
 assert total == len(tab) and count > 0
-by_key = {(sz, h): (ns, tab[o:o + ns]) for sz, h, ns, o in entries}
-ok = n_swap = 0
-print('table: %d modules, %d bytes, slot offset 0x%x' % (count, total, slot))
+by_key = {(sz, h): (ns, tab[o:o + ns]) for sz, h, ns, o in entries if not ns >> 31}
+sh_key = {(sz, h): (ns & 0x7FFFFFFF, tab[o:o + (ns & 0x7FFFFFFF)]) for sz, h, ns, o in entries if ns >> 31}
+assert sh_key and all(not (ns >> 31) for sz, h, ns, o in entries[len(sh_key):]) and all(ns >> 31 for sz, h, ns, o in entries[:len(sh_key)]), 'shadow entries must come first'
+ok = n_swap = n_sh = 0
+print('table: %d modules (%d SHADOWS Off), %d bytes, slot offset 0x%x' % (count, len(sh_key), total, slot))
 for name, blob in sorted(ent.items()):
     key = (len(blob), L.fnv(blob))
-    for grain, sharp in ((0, 0), (1, 1)):
-        st, size, code, got, buf = run(blob, True, grain, sharp)
-        if key in by_key:
-            ns, rep = by_key[key]
-            assert size == ns and code != BUF and st['malloc'] == 1, (name, 'not swapped')
-            assert got == expect(rep, grain, sharp), (name, 'replacement content / sentinel replacement wrong')
-            assert buf == blob, (name, 'original buffer was modified')
-            n_swap += 1
-        else:
-            assert size == len(blob) and code == BUF and st['malloc'] == 0, (name, 'swapped but not in the table')
-            assert got == expect(blob, grain, sharp)
-        ok += 1
-    st, size, code, got, buf = run(blob, False, 1, 1)                                     # Off: stock modules, in-place sentinel replacement only
-    assert size == len(blob) and code == BUF and st['malloc'] == 0 and got == expect(blob, 1, 1), (name, 'Off changed the module')
-print('every module of the pack: %d runs, %d swaps (On), Off untouched' % (ok, n_swap))
+    for on, sh in ((1, 0), (0, 1), (1, 1), (0, 0)):
+        for grain, sharp in ((0, 0), (1, 1)):
+            st, size, code, got, buf = run(blob, bool(on), grain, sharp, sh=sh)
+            rep_ = sh_key.get(key) if sh else None
+            if rep_ is None and on: rep_ = by_key.get(key)
+            if rep_ is not None:
+                ns, r = rep_
+                assert size == ns and code != BUF and st['malloc'] == 1, (name, on, sh, 'not swapped')
+                assert got == expect(r, grain, sharp), (name, 'replacement content / sentinel replacement wrong')
+                assert buf == blob, (name, 'original buffer was modified')
+                n_swap += 1; n_sh += bool(sh and key in sh_key)
+            else:
+                assert size == len(blob) and code == BUF and st['malloc'] == 0, (name, on, sh, 'swapped but not in the table')
+                assert got == expect(blob, grain, sharp)
+            ok += 1
+print('every module of the pack x (FPS BOOST, SHADOWS Off) = 4 combos x 2: %d runs, %d swaps (%d shadow variants), Off/Off untouched' % (ok, n_swap, n_sh))
 # edge cases on the first table module
-sz, h, ns, o = entries[0]
+sz, h, ns, o = [e for e in entries if not e[2] >> 31][0]
 name = next(n for n, b in ent.items() if (len(b), L.fnv(b)) == (sz, h)); blob = ent[name]
 bad = bytearray(blob); bad[-4] ^= 1                                                         # same size, other contents
 st, size, code, got, buf = run(bytes(bad), True); assert code == BUF and st['malloc'] == 0, 'hash mismatch was swapped'

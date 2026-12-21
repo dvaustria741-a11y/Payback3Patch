@@ -121,3 +121,20 @@ Same FPS BOOST On/Off value (read from the menu cave's data page and latched on 
 Known trade-off: FogScatter reprojects its history with the previous frame's matrix, so on the run frame after a skipped frame the history blend is one frame of camera motion off, and the skipped frame shows the previous fog volume. The volume is very coarse (24x12x16), so this should be hard to see, but it has not been looked at on a device.
 
 Clouds are NOT skipped: CloudReconstruct reprojects its history with per-update values from the cloud uniforms (`camDelta`, `windDelta`, `frame`, `dynResTierPrev`), and its output is a full-resolution screen-space image. Skipping Trace / Reconstruct would show screen-glued clouds on camera rotation and misregister the history on the next run frame, which would be a visible change. CloudPanorama (the sky capture) feeds a 4-slot CPU readback ring that advances every frame, so it is also left alone.
+
+### SHADOWS: new "Off" option on the real Shadows row (v3.0.4 only)
+
+Options > Graphics > SHADOWS now cycles Low / Normal / Contact hardening (sun only) / Contact hardening (sun+moon) / **Off**. Off is stored in
+`P3Patch.ini` (bit 31 of the last word), because the game's own `Payback.ini` loader clamps the saved value to 1..3. Like FPS BOOST it takes effect after a restart.
+
+What Off does (all sites checked against the v3.0.4 bytes, any other lib is left alone):
+- **Row** (`patch_menu.py`): the stock row `0xf3f` (value `0x42720dc`) gets a 5-entry option list ending with the game's own "Off" text (`0x820`); Off = value 4.
+- **Loader** `0x37dd04` (`str w8,[x21,#0x1dc]`): when `P3Patch.ini` says Off, 4 is stored instead of the clamped saved value.
+- **Apply function** `0x180bac`: its `flag == 0` path clamps the value to <= 1; the hook keeps 4. Every other reader treats 4 like Normal.
+- **Shaders** (`shadow_variants.py`, table in `patch_licm.py`): the 38 modules that sample a shadow map with hardware depth compare
+  (Light_Directional*, Light_Spot_Single_*Shadowed, Light_PortraitSky; all variants) get a copy where every `OpImageSampleDref*` result is 1.0 (fully lit) and the
+  "every tap blocked" paths (phi inputs / returns of 0.0 next to Dref values) are 1.0 too. All pass `spirv-val`. Swapped at start-up when Off was read from `P3Patch.ini`.
+- **Casters** `0x154c80` (`OBJ_AddToShadowMap`): returns at once when Off was latched at start-up, so no shadow casters are queued (this is where the FPS comes from).
+
+Not touched: screen-space contact shadows (`ScreenShadow` in the Light_Directional shaders) and baked / ambient occlusion. Tests: `tools/licm/test_shadowoff.py`, `test_hook.py` (both gates), `test_row.py`.
+Verified here: spirv-val, Unicorn emulation of the real patched bytes. Not verified: on a device (look, FPS gain).

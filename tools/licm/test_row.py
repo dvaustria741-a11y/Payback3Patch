@@ -68,7 +68,11 @@ for licm_byte, expect in ((0, 0), (1, 1), (2, 0), (255, 0)):                    
     if licm_byte == 1:
         for tbl, term, old in ((M.BSS_TABLE, M.OLD_TERM, M.OLD_TABLE), (M.BSS_TABLE2, M.OLD_TERM2, M.OLD_TABLE2)):
             t = rd(uc, tbl, M.NROWS * 24)
-            assert t[:13 * 24] == bytes(lib[old + M.DATA_DELTA:old + M.DATA_DELTA + 13 * 24]), 'old rows changed'
+            exp = bytearray(lib[old + M.DATA_DELTA:old + M.DATA_DELTA + 13 * 24])
+            assert u64(bytes(exp), 7 * 24 + 8) == 0x5dc0f8 and u32(bytes(exp), 7 * 24 + 4) == 0xf3f, 'stock Shadows row not where expected'
+            exp[7 * 24 + 8:7 * 24 + 16] = struct.pack('<Q', L['opt_shadow'])       # only change: Shadows row option list -> 5 entries incl. Off (0x820)
+            assert t[:13 * 24] == bytes(exp), 'old rows changed'
+            assert struct.unpack('<6I', rd(uc, L['opt_shadow'], 24)) == (0x9ee, 0x9e4, 0xf41, 0xf42, 0x820, 0xFFFFFFFF), 'Shadows option list'
             for k, (rid, vo) in enumerate(((M.ID_ROW, M.VAL_GRAIN), (M.ID_ROW2, M.VAL_RD), (M.ID_ROW3, M.VAL_SHARP), (M.ID_ROW4, M.VAL_LICM))):
                 row = t[(13 + k) * 24:(14 + k) * 24]
                 assert u32(row, 4) == rid and u64(row, 16) == M.BSS + vo, ('row', k)

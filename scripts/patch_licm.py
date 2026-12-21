@@ -26,6 +26,7 @@ import lzma, os, shutil, struct, subprocess, sys, tempfile, zipfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import patch_shaders as PS
 import patch_menu as M
+import shadow_variants as SV
 from patch_shaders import words, insns, I, alloc, first_function, f32_id, f32bits, const_f32_bits, OP_FMUL
 
 LIB = M.LIB
@@ -238,22 +239,42 @@ def build_variants(ent, scale=None, quiet=False):
     return out
 
 
-def make_blob(variants):
-    names = sorted(variants)
-    head = 16 + 16 * len(names)
+def build_shadow_variants(ent):
+    """SHADOWS Off: every module with a Dref shadow-map lookup -> receiver fully lit (see shadow_variants.py). All must succeed."""
+    need_tools()
+    out, tmp = {}, tempfile.mkdtemp()
+    try:
+        for name in sorted(ent):
+            if not name.endswith('.spv') or not SV.has_dref(ent[name]): continue
+            new, info = SV.make(ent[name])
+            ok, err = validate(new, tmp)
+            assert ok, 'SHADOWS Off: %s invalid: %s' % (name, err)
+            assert same_interface(ent[name], new), 'SHADOWS Off: %s interface changed' % name
+            out[name] = (ent[name], new, [info])
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    assert out, 'no shadow receiver modules found'
+    return out
+
+
+def make_blob(variants, shadow=None):
+    """Shadow entries first (newSize has bit 31 set): the swap code keeps looking when a gate is Off, so a LICM entry for the same module can follow."""
+    shadow = shadow or {}
+    items = [(shadow[n], 1 << 31) for n in sorted(shadow)] + [(variants[n], 0) for n in sorted(variants)]
+    names = sorted(variants) + sorted(shadow)
+    head = 16 + 16 * len(items)
     pos, data, ents = (head + 15) & ~15, b'', []
-    for n in names:
-        orig, new, _ = variants[n]
-        ents.append((len(orig), fnv(orig), len(new), pos + len(data)))
+    for (orig, new, _), flag in items:
+        ents.append((len(orig), fnv(orig), len(new) | flag, pos + len(data)))
         data += new + b'\0' * (-len(new) % 16)
-    assert len(set((e[0], e[1]) for e in ents)) == len(ents), 'duplicate (size, hash)'
-    blob = struct.pack('<IIII', len(names), 0, 0, 0)
+    assert len(set((e[0], e[1], e[2] >> 31) for e in ents)) == len(ents), 'duplicate (size, hash)'
+    blob = struct.pack('<IIII', len(items), 0, 0, 0)
     for e in ents: blob += struct.pack('<IIII', *e)
     blob += b'\0' * (pos - len(blob)) + data
     return blob[:4] + struct.pack('<I', len(blob)) + blob[8:], names
 
 
-def patch_so(lib, variants):
+def patch_so(lib, variants, shadow=None):
     d = bytearray(lib)
     nt = struct.unpack_from('<IIQQQQQQ', d, PHDR_NOTE)
     if not (nt[0] == 1 and nt[1] == 5 and nt[3] == CAVE):
@@ -273,7 +294,7 @@ def patch_so(lib, variants):
         assert M.w(d, c) >> 26 == 0x25 and CAVE <= t < CAVE + filesz, 'shader call %x is not hooked' % c
     l3 = struct.unpack_from('<IIQQQQQQ', d, PHDR_LOAD3)
     assert l3[3] + l3[6] == C['BSS_OLD_END'] + M.MEMSZ_ADD, 'unexpected .bss end'
-    blob, names = make_blob(variants)
+    blob, names = make_blob(variants, shadow)
     pad = -filesz % 16
     base = CAVE + filesz + pad
     assert filesz + pad + len(blob) <= CAVE_END_MAX, 'cave too large'
@@ -293,7 +314,8 @@ def main(base_apk, split_apk):
     variants = build_variants(ent)
     steps = [n for n in STEP_MODULES if n in variants]
     assert len(steps) == len(STEP_MODULES) or STEP_SCALE >= 1.0, 'cloud step patch missing for %s' % (set(STEP_MODULES) - set(variants))
-    new = patch_so(lib, variants)
+    shadow = build_shadow_variants(ent)
+    new = patch_so(lib, variants, shadow)
     out = split_apk + '.new'
     with zipfile.ZipFile(split_apk) as zi, zipfile.ZipFile(out, 'w') as zo:
         for info in zi.infolist():
@@ -302,7 +324,8 @@ def main(base_apk, split_apk):
     os.replace(out, split_apk)
     tot = sum(len(v[1]) for v in variants.values())
     for n in sorted(variants): print('  %-52s %7d -> %7d  %s' % (n, len(variants[n][0]), len(variants[n][1]), '; '.join(variants[n][2])))
-    print('patch_licm: %d replacement modules (%d bytes) added to %s' % (len(variants), tot, LIB))
+    for n in sorted(shadow): print('  [SHADOWS Off] %-44s %s' % (n, shadow[n][2][0]))
+    print('patch_licm: %d FPS BOOST + %d SHADOWS Off replacement modules (%d bytes) added to %s' % (len(variants), len(shadow), tot + sum(len(v[1]) for v in shadow.values()), LIB))
 
 
 if __name__ == '__main__':

@@ -246,7 +246,10 @@ def build():
     if HAS_LICM:
         a.w(ubfx_w(9, 8, 24, 8)); a.w(cmp_w_i(9, len(GRAIN))); a.bcond(2, 'skip_licm')   # b.hs
         a.w(str_w(9, 19, VAL_LICM)); a.label('skip_licm')
-    a.w(ldr_w(8, 31, 0x38)); a.w(str_w(8, 19, FPS_OFF))
+    a.w(ldr_w(8, 31, 0x38))
+    if HAS_LICM:
+        a.w(ubfx_w(9, 8, 31, 1)); a.w(str_w(9, 19, VAL_SHON)); a.w(ubfx_w(8, 8, 0, 31))   # bit 31 of the fps word = SHADOWS Off
+    a.w(str_w(8, 19, FPS_OFF))
     a.label('ens_close'); a.w(mov_x(0, 20)); a.bl(F_CLOSE)
     a.label('ens_done')
     a.w(ldp_off(19, 20, 31, 0x10)); a.w(ldp_off(21, 22, 31, 0x20)); a.w(ldp_post(29, 30, 31, 0x50)); a.w(RET)
@@ -260,6 +263,8 @@ def build():
         a.addr(12, src); a.addr(13, dst)
         a.w(movz_w(8, 39))                       # header + 12 rows = 312 bytes = 39 qwords
         a.label('cp' + sfx); a.w(ldr_x_post(9, 12, 8)); a.w(str_x_post(9, 13, 8)); a.w(subs_w_i(8, 8, 1)); a.bcond(1, 'cp' + sfx)
+        if HAS_LICM:
+            a.addr(14, dst); a.adr(8, 'opt_shadow'); a.w(str_x(8, 14, ROW_P1))   # stock Shadows row (0xf3f): option list + Off
         a.w(movz_w(8, 35)); a.w(str_w(8, 13, 0))                   # the new row: type 35 cycler
         a.w(movz_w(8, ID_ROW)); a.w(str_w(8, 13, 4))
         a.adr(8, 'opt_grain'); a.w(str_x(8, 13, 8))
@@ -301,6 +306,10 @@ def build():
     a.b('sv_fps')
     a.label('sv_live'); a.addr(8, FPS_IDX); a.w(ldr_w(0, 8, 0)); a.bl(FPS_GET)
     a.label('sv_fps'); a.w(str_w(0, 31, 0x28)); a.w(str_w(0, 19, FPS_OFF))
+    if HAS_LICM:
+        a.w(ldr_w(9, 19, VAL_SHON)); a.w(ldr_w(10, 19, 0)); a.ref(tbnz_w(10, 2, 'sv_shl')); a.b('sv_sh')
+        a.label('sv_shl'); a.addr(10, VAR); a.w(ldr_w(10, 10, 0)); a.w(cmp_w_i(10, 4)); a.w(0x1A9F17E9)   # cset w9,eq
+        a.label('sv_sh'); a.w(ldr_w(10, 31, 0x28)); a.w(orr_w_lsl(10, 10, 9, 31)); a.w(str_w(10, 31, 0x28))
     a.w(ldr_w(8, 19, VAL_GRAIN)); a.w(ldr_w(9, 19, VAL_RD)); a.w(orr_w_lsl(8, 8, 9, 8))
     a.w(ldr_w(9, 19, VAL_SHARP)); a.w(orr_w_lsl(8, 8, 9, 16))
     if HAS_LICM: a.w(ldr_w(9, 19, VAL_LICM)); a.w(orr_w_lsl(8, 8, 9, 24))
@@ -328,6 +337,27 @@ def build():
     a.w(ldr_w(9, 8, FPS_OFF)); a.w(ldr_w(10, 8, 0)); a.w(0x321E0000 | (10 << 5) | 10); a.w(str_w(10, 8, 0))   # orr w10,w10,#4
     a.w(ldr_w(0, 31, 0x10)); a.cbz_w(9, 'hf_done'); a.w(0x2A0003E0 | (9 << 16))                                 # mov w0,w9
     a.label('hf_done'); a.w(ldp_post(29, 30, 31, 0x20)); a.b(FPS_FN)
+
+    if HAS_LICM:
+        # ======================= SHADOWS Off =======================
+        # loader (0x37dd04 "str w8,[x21,#0x1dc]"): the game clamps the saved Shadows value to 1..3; P3Patch.ini bit says Off -> 4
+        a.label('h_shload')
+        a.w(stp_pre(29, 30, 31, -0x60)); a.w(MOV_FP)
+        a.w(stp_off(0, 1, 31, 0x10)); a.w(stp_off(2, 3, 31, 0x20)); a.w(stp_off(4, 5, 31, 0x30)); a.w(stp_off(6, 7, 31, 0x40)); a.w(stp_off(8, 9, 31, 0x50))
+        a.bl('ensure')
+        a.w(ldp_off(0, 1, 31, 0x10)); a.w(ldp_off(2, 3, 31, 0x20)); a.w(ldp_off(4, 5, 31, 0x30)); a.w(ldp_off(6, 7, 31, 0x40)); a.w(ldp_off(8, 9, 31, 0x50))
+        a.w(ldp_post(29, 30, 31, 0x60))
+        a.addr(16, BSS); a.w(ldr_w(16, 16, VAL_SHON)); a.cbz_w(16, 'hl_keep'); a.w(movz_w(8, 4))
+        a.label('hl_keep'); a.w(str_w(8, 21, 0x1DC)); a.b(LOAD + 4)
+        # apply function (0x180bac / 0x180bb0): the flag==0 path clamps the value to <= 1; keep 4 (Off)
+        a.label('h_shclamp')
+        a.w(cmp_w_i(8, 4)); a.bcond(0, 'hc_end')
+        a.w(CLAMP_W0); a.w(CLAMP_W1)
+        a.label('hc_end'); a.b(CLAMP + 8)
+        # OBJ_AddToShadowMap entry (void): no shadow casters are queued when Off was latched at start-up
+        a.label('h_shskip')
+        a.addr(16, BSS); a.w(ldr_w(16, 16, VAL_SHON)); a.cbz_w(16, 'hk_run'); a.w(RET)
+        a.label('hk_run'); a.w(ADD_WORD); a.b(ADD + 4)
 
     # ======================= hook: before vkCreateShaderModule =======================
     a.label('h_shader')
@@ -362,7 +392,7 @@ def build():
         a.w(stp_pre(29, 30, 31, -0x60)); a.w(MOV_FP)
         a.w(stp_off(19, 20, 31, 0x10)); a.w(stp_off(21, 22, 31, 0x20)); a.w(stp_off(23, 24, 31, 0x30))
         a.w(mov_x(19, 0))
-        a.addr(8, BSS); a.w(ldr_w(9, 8, VAL_LICM)); a.cbz_w(9, 'ls_done')               # Off: stock shaders
+        a.addr(8, BSS); a.w(ldr_w(9, 8, VAL_LICM)); a.w(ldr_w(10, 8, VAL_SHON)); a.w(orr_w_lsl(9, 9, 10, 0)); a.cbz_w(9, 'ls_done')   # both Off: stock shaders
         a.adr(8, 'licm_off'); a.w(ldr_x(9, 8, 0)); a.cbz(9, 'ls_done'); a.w(add_x_lsl(20, 8, 9, 0))   # x20 = table (0 = none appended)
         a.w(ldr_x(21, 19, 0x20)); a.w(ldr_x(22, 19, 0x18)); a.cbz(21, 'ls_done'); a.cbz(22, 'ls_done')   # x21 = pCode, x22 = codeSize
         a.w(ldr_w(24, 20, 0)); a.w(add_x_i(23, 20, 16))                                   # x24 = entries left, x23 = entry
@@ -372,7 +402,11 @@ def build():
         a.w(ldr_w(11, 23, 4)); a.w(cmp_w(0, 11)); a.bcond(0, 'ls_found')                  # same size and hash: this module
         a.label('ls_next'); a.w(add_x_i(23, 23, 16)); a.w(subs_w_i(24, 24, 1)); a.b('ls_loop')
         a.label('ls_found')
-        a.w(ldr_w(22, 23, 8)); a.w(ldr_w(11, 23, 12)); a.w(add_x_lsl(21, 20, 11, 0))      # x22 = new size, x21 = replacement
+        a.w(ldr_w(12, 23, 8)); a.addr(11, BSS); a.ref(tbnz_w(12, 31, 'ls_sh'))          # bit 31 of the size: SHADOWS Off variant (gated by SHADOWS), else FPS BOOST
+        a.w(ldr_w(11, 11, VAL_LICM)); a.b('ls_gate')
+        a.label('ls_sh'); a.w(ldr_w(11, 11, VAL_SHON))
+        a.label('ls_gate'); a.cbz_w(11, 'ls_next')                                          # gate Off: keep looking (a LICM entry may follow the shadow entry)
+        a.w(ubfx_w(22, 12, 0, 31)); a.w(ldr_w(11, 23, 12)); a.w(add_x_lsl(21, 20, 11, 0))   # x22 = new size, x21 = replacement
         a.w(mov_x(0, 22)); a.bl(PLT_MALLOC); a.cbz(0, 'ls_done')                           # malloc failed: keep the stock module
         a.w(mov_x(23, 0)); a.w(mov_x(1, 21)); a.w(mov_x(2, 22)); a.bl(PLT_MEMCPY)
         a.w(str_x(22, 19, 0x18)); a.w(str_x(23, 19, 0x20))                                 # codeSize, pCode
@@ -451,6 +485,10 @@ def build():
     a.label('tab_sharp')
     for v in SHARP_S: a.w(f32bits(v))
     while (a.pc & 15): a.w(0)
+    a.label('opt_shadow')
+    for v in (0x9ee, 0x9e4, 0xf41, 0xf42, 0x820): a.w(v)
+    a.w(0xFFFFFFFF)
+    while (a.pc & 15): a.w(0)
     a.label('opt_grain')
     for k in range(len(GRAIN)): a.w(ID_OPT + k)
     a.w(0xFFFFFFFF)
@@ -505,6 +543,7 @@ CFG304 = dict(
     CTOR0_SLOT=0x5ca630,
     FPS_LOAD_CALL=0x37dd2c, FPS_FN=0x180918, FPS_IDX=0x42720e0, FPS_GET=0x1808bc,
     PROJ_FN=0x17c2c0, OBJ_FN=0x1534d0, CAM=0x427e098, JIT_SITE=0x3a4e88,
+    SHADOW=dict(VAR=0x42720dc, ROW_P1=0xb0, LOAD=0x37dd04, LOAD_WORD=0xB901DEA8, CLAMP=0x180bac, CLAMP_W0=0x7100051F, CLAMP_W1=0x1A9FB508, ADD=0x154c80, ADD_WORD=0xD101C3FF),
     LICM=dict(PLT_MALLOC=0x5b3910, PLT_MEMCPY=0x5b37f0, LOADER=0x165c7c, LOADER_WORD0=0xA9BA7BFD,
               SITES=((0x165ea8, 0x5b3910), (0x165ed4, 0x5b3910), (0x165ee4, 0x5b37f0))),   # shader loader: malloc(size+1), memcpy(dst, src, size)
 )
@@ -517,7 +556,7 @@ CFG303 = dict(
     F_OPEN=F_OPEN, F_READ=F_READ, F_WRITE=F_WRITE, F_CLOSE=F_CLOSE,
     CTOR0_SLOT=0x5c92d0,
     FPS_LOAD_CALL=FPS_LOAD_CALL, FPS_FN=FPS_FN, FPS_IDX=FPS_IDX, FPS_GET=FPS_GET,
-    PROJ_FN=0x17bd28, OBJ_FN=None, CAM=None, LICM=None, JIT_SITE=None,
+    PROJ_FN=0x17bd28, OBJ_FN=None, CAM=None, LICM=None, JIT_SITE=None, SHADOW=None,
 )
 
 
@@ -536,7 +575,9 @@ def use_version(d):
                 g['NROWS'] = 18 + 1
                 g['FPS_OFF'] = 0x10 + 2 * g['NROWS'] * 24
                 g['VAL_LICM'] = g['FPS_OFF'] + 4              # after the saved FPS word, below the radio words at +0x400
-                assert g['VAL_LICM'] + 4 <= 0x400
+                g['VAL_SHON'] = g['FPS_OFF'] + 0x14           # SHADOWS Off latched at start-up (0 / 1); +8..+0x10 are the fog skip words
+                assert g['VAL_SHON'] + 4 <= 0x400
+                g.update(cfg['SHADOW'])
             g['BSS'] = cfg['BSS_OLD_END']
             g['BSS_TABLE'] = g['BSS'] + 0x10
             g['BSS_TABLE2'] = g['BSS_TABLE'] + g['NROWS'] * 24
@@ -584,6 +625,10 @@ def patch_so(data):
     if PARTS & 0x10:
         put(d, SAVE_FN, b_(SAVE_FN, L['h_save']))
         put(d, FPS_LOAD_CALL, bl_(FPS_LOAD_CALL, L['h_fps']))
+    if HAS_LICM and PARTS & 0x10:
+        assert w(d, LOAD) == LOAD_WORD and w(d, CLAMP) == CLAMP_W0 and w(d, CLAMP + 4) == CLAMP_W1 and w(d, ADD) == ADD_WORD, 'shadows sites changed'
+        assert struct.unpack_from('<Q', d, OLD_TABLE + DATA_DELTA + 0xa8 + 8)[0] == struct.unpack_from('<Q', d, OLD_TABLE2 + DATA_DELTA + 0xa8 + 8)[0]
+        put(d, LOAD, b_(LOAD, L['h_shload'])); put(d, CLAMP, b_(CLAMP, L['h_shclamp'])); put(d, ADD, b_(ADD, L['h_shskip']))
     if PARTS & 0x04:
         for c in SHADER_CALLS: put(d, c, bl_(c, L['h_shader']))
     if PARTS & 0x02:
