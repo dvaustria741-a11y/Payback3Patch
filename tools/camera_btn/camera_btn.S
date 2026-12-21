@@ -238,7 +238,9 @@ common:
     movk x8, #0x537, lsl #16
     add x8, x27, x8
     ldr w9, [x8]
-    cbz w9, 9f
+    sub w9, w9, #2
+    cmp w9, #1
+    b.hi 9f
     ldr w1, [sp, #24]
     ldr s0, [sp, #56]
     ldr s1, [sp, #60]
@@ -327,12 +329,96 @@ probe_start:
 8:
     str w21, [x19, #16]
     str x0, [x19, #8]
+    str xzr, [x19, #24]
     str wzr, [x19]
     mov w8, #1
     str w8, [x19, #4]
 9:
     ldp x19, x21, [sp, #16]
     ldp x29, x30, [sp], #48
+    ret
+.balign 16
+probe_cue:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    mov w0, #0x20
+    mov w1, #0xac44
+    CALL 0x1c91e0
+    ldp x29, x30, [sp], #16
+    ret
+.balign 16
+probe_obj:
+    stp x29, x30, [sp, #-48]!
+    mov x29, sp
+    stp x19, x20, [sp, #16]
+    PSTATE x19
+    ldr x20, [x19, #8]
+    LIBADDR x12, 0x2fb0e38
+    ldr x13, [x12]
+    sub sp, sp, #32
+    str w0, [sp]
+    ldr w8, [x19, #4]
+    str w8, [sp, #4]
+    ldr w9, [x19]
+    str w9, [sp, #8]
+    cmp x13, #0
+    cset w10, ne
+    str w10, [sp, #12]
+    str x13, [sp, #16]
+    mov x0, sp
+    mov x1, #16
+    mov x2, #1
+    mov x3, x20
+    CALL 0x5b3c30
+    ldr x0, [sp, #16]
+    cbz x0, 5f
+    mov x1, #0x1000
+    mov x2, #1
+    mov x3, x20
+    CALL 0x5b3c30
+5:
+    add sp, sp, #32
+    ldp x19, x20, [sp, #16]
+    ldp x29, x30, [sp], #48
+    ret
+.balign 16
+probe_diff:
+    stp x29, x30, [sp, #-80]!
+    mov x29, sp
+    stp x19, x20, [sp, #16]
+    stp x21, x22, [sp, #32]
+    stp x23, x24, [sp, #48]
+    mov w24, w0
+    PSTATE x19
+    ldr x20, [x19, #8]
+    ldr x21, [x19, #24]
+    LIBADDR x22, 0x2d00000
+    mov x23, xzr
+1:
+    ldr w8, [x21, x23]
+    ldr w9, [x22, x23]
+    cmp w8, w9
+    b.eq 2f
+    sub sp, sp, #16
+    str w24, [sp]
+    str w23, [sp, #4]
+    str w8, [sp, #8]
+    str w9, [sp, #12]
+    mov x0, sp
+    mov x1, #16
+    mov x2, #1
+    mov x3, x20
+    CALL 0x5b3c30
+    add sp, sp, #16
+2:
+    add x23, x23, #4
+    mov x8, #0x600000
+    cmp x23, x8
+    b.lo 1b
+    ldp x23, x24, [sp, #48]
+    ldp x21, x22, [sp, #32]
+    ldp x19, x20, [sp, #16]
+    ldp x29, x30, [sp], #80
     ret
 .balign 16
 probe_step:
@@ -345,47 +431,65 @@ probe_step:
     ldr w9, [x19]
     add w9, w9, #1
     str w9, [x19]
-    mov w10, #20
-    udiv w11, w9, w10
-    msub w11, w11, w10, w9
-    cbnz w11, 9f
-    ldr x20, [x19, #8]
-    LIBADDR x12, 0x2fb0e38
-    ldr x13, [x12]
-    sub sp, sp, #16
-    movz w10, #0x5250
-    movk w10, #0x4542, lsl #16
-    str w10, [sp]
-    str w8, [sp, #4]
-    str w9, [sp, #8]
-    cmp x13, #0
-    cset w10, ne
-    ldr w11, [x19, #16]
-    orr w10, w10, w11, lsl #8
-    str w10, [sp, #12]
-    mov x0, sp
-    mov x1, #16
-    mov x2, #1
-    mov x3, x20
-    CALL 0x5b3c30
-    add sp, sp, #16
-    LIBADDR x12, 0x2fb0e38
-    ldr x0, [x12]
-    cbz x0, 5f
-    mov x1, #0x1000
-    mov x2, #1
-    mov x3, x20
-    CALL 0x5b3c30
-5:
-    DUMP 0x2f9d000, 0x1000
-    DUMP 0x304e000, 0x1000
-    DUMP 0x2fb0e00, 0x400
-    ldr w8, [x19, #4]
-    add w8, w8, #1
-    str w8, [x19, #4]
-    cmp w8, #61
+    cmp w8, #1
+    b.ne 2f
+    cmp w9, #180
     b.lo 9f
+    mov x0, #0x600000
+    CALL 0x5b3910
+    cbz x0, 7f
+    str x0, [x19, #24]
+    mov x20, x0
+    LIBADDR x1, 0x2d00000
+    mov x2, #0x600000
     mov x0, x20
+    CALL 0x5b37f0
+    mov w0, #0x41
+    bl probe_obj
+    bl probe_cue
+    str wzr, [x19]
+    mov w8, #2
+    str w8, [x19, #4]
+    b 9f
+2:
+    cmp w8, #2
+    b.ne 3f
+    cmp w9, #240
+    b.lo 9f
+    mov w0, #0x42
+    bl probe_diff
+    mov w0, #0x42
+    bl probe_obj
+    mov w8, #3
+    str w8, [x19, #4]
+    b 9f
+3:
+    cmp w8, #3
+    b.ne 4f
+    cmp w9, #400
+    b.lo 9f
+    mov w0, #0x62
+    bl probe_diff
+    mov w0, #0x62
+    bl probe_obj
+    bl probe_cue
+    str wzr, [x19]
+    mov w8, #4
+    str w8, [x19, #4]
+    b 9f
+4:
+    cmp w9, #300
+    b.lo 9f
+    mov w0, #0x43
+    bl probe_diff
+    mov w0, #0x43
+    bl probe_obj
+    bl probe_cue
+    ldr x0, [x19, #24]
+    CALL 0x5b3920
+    str xzr, [x19, #24]
+7:
+    ldr x0, [x19, #8]
     CALL 0x115438
     str wzr, [x19, #4]
 9:
