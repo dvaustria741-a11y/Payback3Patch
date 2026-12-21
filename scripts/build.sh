@@ -74,7 +74,8 @@ python3 "$ROOT/scripts/patch_native_res.py" "$WORK/stage/split_config.arm64_v8a.
 # INDIRECT FULL (experimental): path tracing / indirect light targets at scene resolution instead of 0.5 of it. Off unless P3_INDIRECT_FULL=1.
 python3 "$ROOT/scripts/patch_indirect_full.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
-# NO JITTER (experimental): camera jitter amplitude forced to 0. Off unless P3_NO_JITTER=1.
+# NO JITTER, always-on build-time variant (old workflow input, removed): camera jitter amplitude forced to 0. Off unless P3_NO_JITTER=1.
+# By default NO JITTER is linked to the in-game REMOVE GRAIN row instead (patch_menu.py jitter hook + patch_shaders.py TAA blend, P3_JITTER_LINK=0 disables).
 python3 "$ROOT/scripts/patch_no_jitter.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
 # Adjustable rows in Options > Graphics (MIP BIAS / TAA FLOOR / INDIRECT BLEND). P3_RUNTIME=0 disables

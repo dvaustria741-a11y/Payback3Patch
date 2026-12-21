@@ -10,10 +10,6 @@ on:
         description: NATIVE RES (experimental) - draw the scene at full resolution (sharp, but about 4x the pixels). Tick to try it (about 4x the pixels, did not remove the blur in testing)
         type: boolean
         default: false
-      no_jitter:
-        description: NO JITTER (experimental) - remove the per-frame camera jitter (no shimmer / dotted pattern; edges are no longer anti-aliased by TAA, best with native_res)
-        type: boolean
-        default: false
       indirect_full:
         description: INDIRECT FULL (experimental) - path tracing / indirect light at scene resolution (much less blur with Path Tracing On, big FPS cost)
         type: boolean
@@ -97,7 +93,6 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASS: ${{ secrets.KEY_PASSWORD }}
           P3_NATIVE_RES: ${{ github.event.inputs.native_res == 'true' && '1' || '0' }}
-          P3_NO_JITTER: ${{ github.event.inputs.no_jitter == 'true' && '1' || '0' }}
           P3_INDIRECT_FULL: ${{ github.event.inputs.indirect_full == 'true' && '1' || '0' }}
         run: scripts/build.sh input/*.apks
 

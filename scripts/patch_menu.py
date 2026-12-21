@@ -23,6 +23,11 @@ FPS BOOST row (fourth new row, after SHARP IMAGE, v3.0.4 only): a type-35 Off / 
   module up by (codeSize, FNV-1a hash of its words) in a table appended to this cave by patch_licm.py, mallocs a copy of the replacement, memcpys it in and
   points pCreateInfo->pCode / codeSize at the copy before the sentinel replacement loop runs. Applies after a restart. The table pointer slot is the first
   8 bytes of the cave (0 = no table, nothing is swapped); P3_LICM=0 removes the row and the swap code.
+NO JITTER is linked to REMOVE GRAIN (v3.0.4): the game moves the camera by a sub-pixel jitter every frame; its amplitude is computed by one instruction (fmadd s1,s0,s2,s1 at 0x3a4e88).
+  That instruction jumps to a hook in the cave (h_jit) which keeps the stock amplitude when REMOVE GRAIN is Off and forces it to 0 when On. The shader hook copies the grain index into a latch word
+  (VAL_JIT) every time it runs, so the jitter follows the value the shaders were built with (the shaders only change after a restart, the latch makes the jitter agree with them). With the jitter 0 the
+  TAA_frag_Opt shader must not use its jitter gate, patch_shaders.py blends to a plain bilinear upsample with the same sentinel S. P3_JITTER_LINK=0 disables this; P3_NO_JITTER=1 (old build-time switch,
+  patch_no_jitter.py) leaves the amplitude at 0 always and this hook is not installed.
 Env: P3_RUNTIME (default 1, 0 = off), P3_MENU_PARTS (hex mask for bisecting a crash, default df), P3_LICM (default 1, 0 = no FPS BOOST row).
 """
 import os, struct, sys, zipfile
@@ -84,6 +89,10 @@ ID_ROW2 = 0x2002
 ROW_NAME = 'REMOVE GRAIN'
 VAL_GRAIN = 4                    # offset of the row value (u32 index) in the data header
 VAL_RD = 8                       # RENDER DISTANCE row value (u32 index) in the data header
+VAL_JIT = 0x3F0                  # latched copy of the grain index for the jitter hook (zero-initialised .bss word, below the radio words at +0x400, above every table / row value)
+JIT_SITE = None                  # v3.0.4: the jitter amplitude instruction (set by use_version)
+JIT_ORIG, JIT_PREV, JIT_ZERO = 0x1F020401, 0x1E286800, 0x2F00E401   # fmadd s1,s0,s2,s1 ; fmaxnm s0,s0,s8 (before it) ; movi d1,#0
+HAS_JIT = False
 VAL_SHARP = 12                   # SHARP IMAGE row value (u32 index 0 / 1) in the data header (stored in the third byte of the grain word of P3Patch.ini)
 SENT_SHARP = 0x7F8AB002          # NaN-pattern sentinel float (sharpen strength) written by patch_shaders.py (P3_RUNTIME=1)
 SHARP = ['Off', 'On']
@@ -331,7 +340,9 @@ def build():
     a.w(ldr_x(9, 1, 0x20)); a.w(ldr_x(10, 1, 0x18)); a.w(lsr_x(10, 10, 2))
     a.cbz(9, 'hs_done'); a.cbz(10, 'hs_done')
     a.addr(11, BSS)
-    a.w(ldr_w(12, 11, VAL_GRAIN)); a.adr(13, 'tab_grain'); a.w(ldr_w_reg_lsl2(12, 13, 12))   # w12 = S for the chosen index
+    a.w(ldr_w(12, 11, VAL_GRAIN))
+    if HAS_JIT: a.w(str_w(12, 11, VAL_JIT))               # latch: the jitter hook follows the setting the shaders are built with
+    a.adr(13, 'tab_grain'); a.w(ldr_w_reg_lsl2(12, 13, 12))   # w12 = S for the chosen index
     a.w(movz_w(14, SENT_GRAIN & 0xFFFF)); a.w(movk_w(14, SENT_GRAIN >> 16, 16))
     a.w(ldr_w(13, 11, VAL_SHARP)); a.adr(15, 'tab_sharp'); a.w(ldr_w_reg_lsl2(13, 15, 13))   # w13 = sharpen strength for the chosen index
     a.w(movz_w(17, SENT_SHARP & 0xFFFF)); a.w(movk_w(17, SENT_SHARP >> 16, 16))
@@ -386,6 +397,15 @@ def build():
     a.label('hp_done')
     a.w(PROJ_FIRST)                                           # displaced first instruction
     a.b(PROJ_FN + 4)
+
+    # ======================= hook: camera jitter amplitude (NO JITTER, linked to REMOVE GRAIN; v3.0.4) =======================
+    # x8 / x9 are live here (used by the code after the site); x10 / w11 are free. Stock: s1 = A = t * s2 + 1.5, then s1 scales both jitter table values.
+    if HAS_JIT:
+        a.label('h_jit')
+        a.w(JIT_ORIG)                                         # displaced instruction (fmadd s1,s0,s2,s1)
+        a.addr(10, BSS); a.w(ldr_w(11, 10, VAL_JIT)); a.cbz_w(11, 'hj_done')
+        a.w(JIT_ZERO)                                         # REMOVE GRAIN On: amplitude 0 -> the picture does not move between frames
+        a.label('hj_done'); a.b(JIT_SITE + 4)
 
     # ======================= hook: object draw distance (OBJ_AddToBatchInternal entry, v3.0.4) =======================
     # Slider < 100 %: objects whose bounding sphere radius is <= OBJ_R_MAX (small props, trees, cars, people; never buildings) are not
@@ -484,7 +504,7 @@ CFG304 = dict(
     F_OPEN=0x1150e8, F_READ=0x115410, F_WRITE=0x117c3c, F_CLOSE=0x115438,
     CTOR0_SLOT=0x5ca630,
     FPS_LOAD_CALL=0x37dd2c, FPS_FN=0x180918, FPS_IDX=0x42720e0, FPS_GET=0x1808bc,
-    PROJ_FN=0x17c2c0, OBJ_FN=0x1534d0, CAM=0x427e098,
+    PROJ_FN=0x17c2c0, OBJ_FN=0x1534d0, CAM=0x427e098, JIT_SITE=0x3a4e88,
     LICM=dict(PLT_MALLOC=0x5b3910, PLT_MEMCPY=0x5b37f0, LOADER=0x165c7c, LOADER_WORD0=0xA9BA7BFD,
               SITES=((0x165ea8, 0x5b3910), (0x165ed4, 0x5b3910), (0x165ee4, 0x5b37f0))),   # shader loader: malloc(size+1), memcpy(dst, src, size)
 )
@@ -497,7 +517,7 @@ CFG303 = dict(
     F_OPEN=F_OPEN, F_READ=F_READ, F_WRITE=F_WRITE, F_CLOSE=F_CLOSE,
     CTOR0_SLOT=0x5c92d0,
     FPS_LOAD_CALL=FPS_LOAD_CALL, FPS_FN=FPS_FN, FPS_IDX=FPS_IDX, FPS_GET=FPS_GET,
-    PROJ_FN=0x17bd28, OBJ_FN=None, CAM=None, LICM=None,
+    PROJ_FN=0x17bd28, OBJ_FN=None, CAM=None, LICM=None, JIT_SITE=None,
 )
 
 
@@ -509,6 +529,8 @@ def use_version(d):
             g = globals()
             g.update(cfg)
             g['HAS_LICM'] = bool(cfg['LICM']) and os.environ.get('P3_LICM', '1') != '0'
+            g['HAS_JIT'] = bool(cfg['JIT_SITE']) and os.environ.get('P3_JITTER_LINK', '1') != '0' and os.environ.get('P3_NO_JITTER', '0') != '1' \
+                and w(d, cfg['JIT_SITE']) == JIT_ORIG and w(d, cfg['JIT_SITE'] - 4) == JIT_PREV
             if g['HAS_LICM']:
                 g.update(cfg['LICM'])
                 g['NROWS'] = 18 + 1
@@ -543,6 +565,7 @@ def patch_so(data):
     assert w(d, FPS_LOAD_CALL) == bl_(FPS_LOAD_CALL, FPS_FN), 'fps load call changed'
     assert w(d, OLD_TERM + DATA_DELTA) == 34 and w(d, OLD_TABLE + 24 + DATA_DELTA) == 35
     assert w(d, OLD_TERM + 24 + DATA_DELTA) == 1 and struct.unpack_from('<Q', d, OLD_TERM + 32 + DATA_DELTA)[0] == BACKLINK, 'back-link row changed'
+    assert VAL_JIT >= (VAL_LICM + 4 if HAS_LICM else 0x380), 'jitter latch overlaps the row values'
     assert w(d, PROJ_FN) == PROJ_FIRST and d[PROJ_FN + 4:PROJ_FN + 4 + len(PROJ_SIG)] == PROJ_SIG, 'projection fn changed'
     if OBJ_FN:
         assert tuple(w(d, OBJ_FN + 4 * i) for i in range(3)) == OBJ_SIGWORDS, 'object batch fn changed'
@@ -567,6 +590,8 @@ def patch_so(data):
         put(d, LOOKUP, b_(LOOKUP, L['h_phrase']))
     if PARTS & 0x20:
         put(d, PROJ_FN, b_(PROJ_FN, L['h_proj']))
+    if HAS_JIT:
+        put(d, JIT_SITE, b_(JIT_SITE, L['h_jit']))
     if PARTS & 0x40 and OBJ_FN:
         put(d, OBJ_FN, b_(OBJ_FN, L['h_obj']))
     if PARTS & 0x01:

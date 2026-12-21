@@ -409,6 +409,7 @@ def patch_taa_recon(blob):
     runtime = RUNTIME
     native = os.environ.get('P3_NATIVE_RES', '0') == '1'
     nojit = os.environ.get('P3_NO_JITTER', '0') == '1'      # NO JITTER (patch_no_jitter.py): plain bilinear upsample for every pixel
+    link = runtime and not nojit and os.environ.get('P3_JITTER_LINK', '1') != '0'   # NO JITTER linked to REMOVE GRAIN: bilinear upsample when S = 0 (patch_menu.py zeroes the jitter amplitude then)
     if not runtime and BAKED_SHARP == 0 and not native and not nojit: return blob
     w = words(blob)
     f32 = f32_id(w)
@@ -424,6 +425,7 @@ def patch_taa_recon(blob):
     soft_on = RECON and (runtime or BAKED_SHARP > 0)
     # every constant first (const_f32_bits inserts words, which would move later positions)
     c05, c2, c1 = const_f32_bits(w, f32bits(0.5)), const_f32_bits(w, f32bits(2.0)), const_f32_bits(w, f32bits(1.0))
+    if link and not soft_on: cS = const_f32_bits(w, SENT_GRAIN)
     if soft_on:
         K = const_f32_bits(w, SENT_SHARP if runtime else f32bits(BAKED_SHARP))
         cnc = const_f32_bits(w, f32bits(-RECON_C))
@@ -476,6 +478,19 @@ def patch_taa_recon(blob):
             edits.append((mix[0] + 7, 1, [w[oi+3]]))
         else:
             edits = [(a, b, [w[oi+3]] if (a == mix[0] + 7) else c) for a, b, c in edits]
+    if link and not soft_on:
+        # REMOVE GRAIN On (S = 0) also means no jitter (patch_menu.py): every pixel samples the low-res frame bilinearly at its own uv, i.e. the
+        # FMix weight (1 - gate) M becomes (1,1). Weight = M * S + (1,1) * (1 - S): S = 1.0 (Off) is bit-exactly the stock weight (M*1 + 0).
+        step = [w[i+2] for i, op, n in ins if op == OP_EXTINST and n == 7 and w[i+1] == v2 and w[i+4] == 48]
+        if len(step) != 1: return blob
+        fs = [(i, w[i+2]) for i, op, n in ins if op == OP_FSUB and n == 5 and w[i+1] == v2 and w[i+4] == step[0]]
+        if len(fs) != 1: return blob
+        oi, M = fs[0]
+        mix = [i for i, op, n in ins if op == OP_EXTINST and n == 8 and w[i+1] == v2 and w[i+4] == 46 and w[i+7] == M]
+        if len(mix) != 1: return blob
+        oms, t1, t2, mw = alloc(w, 4)
+        edits += [(oi + 5, 0, I(OP_FSUB, f32, oms, c1, cS) + I(OP_VTS, v2, t1, M, cS) + I(OP_VTS, v2, t2, w[oi+3], oms) + I(OP_FADD, v2, mw, t1, t2)),
+                  (mix[0] + 7, 1, [mw])]
     apply_edits(w, edits)
     return struct.pack('<%dI' % len(w), *w)
 
