@@ -267,28 +267,12 @@ foot_hook2:
     b common
 .balign 16
 aim_hook:
-    // replaces `bl 0x265f14` at 0x2d65c4 in the player update. With Scope on, sets w23 (the game's own "raise aim" condition tested at 0x2d65dc),
-    // so the game writes ped+0x5dd and raises ped+0x5de itself. The Shoot input (record+0xd0) is not touched. x27 is live in the caller: not used here.
-    stp x29, x30, [sp, #-16]!
-    mov x29, sp
+    // replaces `ldrb w8, [sp, #88]` at 0x2d648c (player update): w8 = this frame's "fire" byte. With Scope on it returns 1 for the local player,
+    // so the game runs its whole held-Shoot path (aim, camera, facing). The ped is noted in `injected`; fire_hook then drops the shot.
+    ldrb w8, [sp, #88]
     adr x17, cfg_vaddr
     ldr w16, [x17]
     sub x17, x17, x16
-    movz x16, #0x5f14
-    movk x16, #0x26, lsl #16
-    add x16, x17, x16
-    blr x16
-    adr x17, cfg_vaddr
-    ldr w16, [x17]
-    sub x17, x17, x16
-    movz x16, #0xc498
-    movk x16, #0x537, lsl #16
-    ldrb w9, [x17, x16]
-    cbz w9, 9f
-    movz x16, #0xc458
-    movk x16, #0x537, lsl #16
-    ldrb w9, [x17, x16]
-    cbnz w9, 9f
     movz x16, #0xcc70
     movk x16, #0x2fa, lsl #16
     ldrsw x9, [x17, x16]
@@ -309,16 +293,49 @@ aim_hook:
     ldr x9, [x16, x11, lsl #3]
     ldr x10, [x20, #3008]
     cmp x9, x10
-    b.ne 9f
-    ldr w9, [x10, #1540]
+    b.ne 9f                      // another ped: leave `injected` alone
+    movz x16, #0xc4d8
+    movk x16, #0x537, lsl #16
+    add x11, x17, x16            // &injected
+    str xzr, [x11]
+    cbnz w8, 9f                  // real Shoot held: shoot normally
+    movz x16, #0xc498
+    movk x16, #0x537, lsl #16
+    ldrb w9, [x17, x16]
     cbz w9, 9f
+    movz x16, #0xc458
+    movk x16, #0x537, lsl #16
+    ldrb w9, [x17, x16]
+    cbnz w9, 9f
+    ldr w9, [x10, #1540]         // weapon: not unarmed, not the ids the game treats specially (3, 0xe, 0x14, knife 0x64)
+    cbz w9, 9f
+    cmp w9, #0x3
+    b.eq 9f
+    cmp w9, #0xe
+    b.eq 9f
     cmp w9, #0x14
     b.eq 9f
-    mov w23, #1
-    // ped+0x5dc = time since the last shot (game counts it up to 120). Held at 0 the camera and body treat the player as shooting
-    strb wzr, [x10, #1500]
+    cmp w9, #0x64
+    b.eq 9f
+    str x10, [x11]
+    mov w8, #1
 9:
-    ldp x29, x30, [sp], #16
+    ret
+.balign 16
+fire_hook:
+    // replaces `strb w8, [x19, #1500]` at 0x2c9d98 (weapon update, x19 = ped, w25 = fire). The shot timer is already reset as for a real shot;
+    // for the injected ped, clear w25 so no bullet, ammo use or shot sound follows. x9 and x10 are live in the caller.
+    strb w8, [x19, #1500]
+    adr x17, cfg_vaddr
+    ldr w16, [x17]
+    sub x17, x17, x16
+    movz x16, #0xc4d8
+    movk x16, #0x537, lsl #16
+    ldr x16, [x17, x16]
+    cmp x16, x19
+    b.ne 9f
+    mov w25, wzr
+9:
     ret
 .balign 16
 .balign 16
