@@ -315,6 +315,8 @@ aim_hook:
     cmp w9, #0x14
     b.eq 9f
     mov w23, #1
+    // ped+0x5dc = time since the last shot (game counts it up to 120). Held at 0 the camera and body treat the player as shooting
+    strb wzr, [x10, #1500]
 9:
     ldp x29, x30, [sp], #16
     ret
