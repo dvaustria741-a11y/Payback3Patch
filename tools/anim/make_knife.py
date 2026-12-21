@@ -1,9 +1,3 @@
-<<<<<<< Updated upstream
-#!/usr/bin/env python3
-"""Builds the knife clip (hold pose + slash) from the GTA SA "Better Animations" knife.ifp, retargeted onto the Payback 3 skeleton
-(same retarget as gta_retarget.py). Written to assets/knife.bin.
-
-=======
 """Builds the knife clip (hold pose + slash) for clip 50 and writes assets/knife.bin.
 
 The slash MOTION comes from the GTA SA "Better Animations" knife.ifp (`knife_1`, retargeted like gta_retarget.py); the hold pose is built here.
@@ -13,18 +7,13 @@ stock rest pose, and the arm is: upper arm U deg forward, elbow bent E deg, a li
 The pack's motion is added on top as the torso-relative rotation change of each arm bone between `knife_IDLE` and `knife_1` at time t.
 Axes of the skeleton (rest pose): z up, x sideways (right arm on -x), forward = -y.
 
->>>>>>> Stashed changes
 Game side (libpayback3.so v3.0.4, anim builder 0x124a90, read from the real lib and checked against a P3Probe.bin taken with the knife held):
   held-weapon state [char+0x604] = 0 is the knife (probe: state 0, ammo [char+0x618] 20; the pistol is state 13). State 0 uses ONE arm-layer clip, clip 50
   (0x1261d8), and the layer weight is the aim ramp [char+0x5de] (0 idle, 40 = full while Shoot is held), so at idle there was no layer at all (the "statue").
   attack timer [char+0x678] counts up from negative to 0, then stays 0 (probe: 100 while held). Layer phase s0 = clamp(1 + timer/100, 0, 1) (0x1261c0),
   so frame 0 plays at the start of a throw, the last frame plays when it ends AND for as long as the knife is just held.
   => the clip starts on the hold pose, slashes, and ends on the hold pose; scripts/patch_knife.py keeps the layer weight at 1.0 for state 0.
-<<<<<<< Updated upstream
-Only the upper body is retargeted (spine/head/both arms). Pelvis, legs, feet and the grip bone 24 (weapon attach) are copied from the stock slot.
-=======
 Pelvis, legs, feet and the grip bone 24 (weapon attach) are copied from the stock slot.
->>>>>>> Stashed changes
 
 Usage: make_knife.py <male.dat(lzma)> <ped.ifp> <knife.ifp> <out.bin> [preview.png]
 Container: u8 count, then per clip: u8 slot, u32 byte length, clip bytes (u16 frames, u16 fps, data = animlib.enc_clip format).
