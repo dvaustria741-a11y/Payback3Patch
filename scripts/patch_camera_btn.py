@@ -14,7 +14,7 @@
     is the global behind GOT 0x5ca9e0 (same one the vehicle buttons use). It is only shown on foot: the game's own camera selector 0x26a02c
     (runs every frame) is hooked at its three value loads (0x26a054 / 0x26a0d4 / 0x26a0ec) to keep an in-vehicle flag byte at 0x537c458
     (patch_menu zero page + 0x580); the vehicle HUD function itself also runs on foot, so it cannot be used for that.
-  * ON FOOT Scope button (glyph 0x2a2): toggles a real aim (0x2d648c -> aim_hook, 0x2c9d98 -> fire_hook). Bright = on. Cleared in a vehicle.
+  * ON FOOT Scope button (glyph 0x2a2): toggles a real aim (0x2e18fc -> aim_hook, 0x2c9d98 -> fire_hook). Bright = on. Cleared in a vehicle.
 Env: P3_CAMERA_BTN (default 1, 0 = off).
 """
 import hashlib, json, os, struct, sys, zipfile
@@ -31,11 +31,11 @@ SEL_FOOT = 0x26a054        # in 0x26a02c (the game's camera mode selector, runs 
 SEL_PICK = 0x26a0d4        # `ldr w8,[x8]` (vehicle-or-foot pick) -> bl sel_pick (sets the flag from the address picked)
 SEL_VEH = 0x26a0ec         # `ldr w8,[x8,#0x110]` (IN VEHICLE value) -> bl sel_veh (sets the in-vehicle flag)
 SITE_FOOT2 = 0x1ff6b4       # `bl 0x24983c` that draws the pause glyph 0x1a2 on the normal gameplay path -> bl foot_hook2
-SITE_AIM = 0x2d648c          # `ldrb w8,[sp,#88]` (fire byte) in the player update -> bl aim_hook (Scope = held Shoot)
+SITE_AIM = 0x2e18fc          # `ldrh w9,[x19,#2176]` at the end of the button input -> bl aim_hook (Scope = Shoot held)
 SITE_FIRE = 0x2c9d98         # `strb w8,[x19,#1500]` in the weapon update -> bl fire_hook (drops the shot while Scope injects)
 SITE_FOOT = 0x1ff624        # `bl 0x24d374` that draws the pause glyph 0x1a2 in the on-foot HUD: -> bl foot_hook
 CAVE_LIMIT = 0x3000 + 0x2000 + 0x4000
-GUARDS = {SITE_AIM: 0x394163E8, 0x2d6490: 0x34000408, SITE_FIRE: 0x39177268, SITE: 0x1F0E292A, SEL_FOOT: 0xB9411508, SEL_PICK: 0xB9400108, SEL_VEH: 0xB9411108, SITE_FOOT: 0x94013754, SITE_FOOT2: 0x94012862, 0x24d374: 0xFC190FEE, 0x24da1c: 0x2F00E400, 0x24da40: 0x2F00E400, 0x203ae0: 0xF0001E28,
+GUARDS = {SITE_AIM: 0x79510269, 0x2e1900: 0xF9400E68, SITE_FIRE: 0x39177268, SITE: 0x1F0E292A, SEL_FOOT: 0xB9411508, SEL_PICK: 0xB9400108, SEL_VEH: 0xB9411108, SITE_FOOT: 0x94013754, SITE_FOOT2: 0x94012862, 0x24d374: 0xFC190FEE, 0x24da1c: 0x2F00E400, 0x24da40: 0x2F00E400, 0x203ae0: 0xF0001E28,
           0x1c91e0: 0xA9BD7BFD, 0x26a054: 0xB9411508, 0x26a0ec: 0xB9411108}
 
 

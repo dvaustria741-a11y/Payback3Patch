@@ -267,22 +267,27 @@ foot_hook2:
     b common
 .balign 16
 aim_hook:
-    // replaces `ldrb w8, [sp, #88]` at 0x2d648c (player update): w8 = this frame's "fire" byte. With Scope on it returns 1 for the local player,
-    // so the game runs its whole held-Shoot path (aim, camera, facing). The ped is noted in `injected`; fire_hook then drops the shot.
-    ldrb w8, [sp, #88]
+    // replaces `ldrh w9, [x19, #2176]` at 0x2e18fc (end of the per-player button input; x19 = ped, x23 = player slot). With Scope on, marks Shoot as
+    // held in the single-player fire table (0x2ffe018), so every reader of the button (camera, aim drag, body, player update) sees it.
+    // Written as 2 (real input writes 1) so our own value is never taken for a real press. fire_hook drops the shot.
+    ldrh w9, [x19, #2176]
+    stp x8, x10, [sp, #-48]!
+    stp x11, x12, [sp, #16]
+    stp x16, x17, [sp, #32]
+    mrs x12, nzcv
     adr x17, cfg_vaddr
     ldr w16, [x17]
     sub x17, x17, x16
     movz x16, #0xcc70
     movk x16, #0x2fa, lsl #16
-    ldrsw x9, [x17, x16]
+    ldrsw x8, [x17, x16]
     movz x16, #0x0e40
     movk x16, #0x2fb, lsl #16
     add x10, x17, x16
-    add x10, x10, x9, lsl #8
+    add x10, x10, x8, lsl #8
     ldrh w11, [x10, #0xc2]
-    mov w12, #0xffff
-    cmp w11, w12
+    mov w8, #0xffff
+    cmp w11, w8
     b.ne 1f
     ldrh w11, [x10, #0xc0]
 1:
@@ -290,36 +295,53 @@ aim_hook:
     movz x16, #0xce38
     movk x16, #0x2fa, lsl #16
     add x16, x17, x16
-    ldr x9, [x16, x11, lsl #3]
-    ldr x10, [x20, #3008]
-    cmp x9, x10
-    b.ne 9f                      // another ped: leave `injected` alone
+    ldr x8, [x16, x11, lsl #3]
+    cmp x8, x19
+    b.ne 9f                      // another player: leave `injected` alone
     movz x16, #0xc4d8
     movk x16, #0x537, lsl #16
     add x11, x17, x16            // &injected
     str xzr, [x11]
-    cbnz w8, 9f                  // real Shoot held: shoot normally
+    movz x16, #0xe018
+    movk x16, #0x2ff, lsl #16
+    add x10, x17, x16
+    add x10, x10, x23            // &fire[slot]
+    ldrb w8, [x10]
+    cmp w8, #1
+    b.eq 9f                      // real Shoot held: shoot normally
+    cmp w8, #2
+    b.ne 2f
+    strb wzr, [x10]              // drop our old mark, then decide again
+2:
     movz x16, #0xc498
     movk x16, #0x537, lsl #16
-    ldrb w9, [x17, x16]
-    cbz w9, 9f
+    ldrb w8, [x17, x16]
+    cbz w8, 9f
     movz x16, #0xc458
     movk x16, #0x537, lsl #16
-    ldrb w9, [x17, x16]
-    cbnz w9, 9f
-    ldr w9, [x10, #1540]         // weapon: not unarmed, not the ids the game treats specially (3, 0xe, 0x14, knife 0x64)
-    cbz w9, 9f
-    cmp w9, #0x3
+    ldrb w8, [x17, x16]
+    cbnz w8, 9f
+    ldr x8, [x19, #24]
+    ldrb w8, [x8, #65]           // nonzero: the game uses its other fire table
+    cbnz w8, 9f
+    ldr w8, [x19, #1540]         // weapon: not unarmed, not 3, 0xe, 0x14, knife 0x64
+    cbz w8, 9f
+    cmp w8, #0x3
     b.eq 9f
-    cmp w9, #0xe
+    cmp w8, #0xe
     b.eq 9f
-    cmp w9, #0x14
+    cmp w8, #0x14
     b.eq 9f
-    cmp w9, #0x64
+    cmp w8, #0x64
     b.eq 9f
-    str x10, [x11]
-    mov w8, #1
+    mov w8, #2
+    strb w8, [x10]
+    str x19, [x11]
 9:
+    msr nzcv, x12
+    ldp x16, x17, [sp, #32]
+    ldp x11, x12, [sp, #16]
+    ldp x8, x10, [sp], #48
     ret
 .balign 16
 fire_hook:
