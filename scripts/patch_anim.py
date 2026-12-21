@@ -11,8 +11,8 @@ Female: stock female header + stock female clips, with the clips the mod customi
         mod's. Same 33-bone hierarchy and bind rotations, so they decode onto the female skeleton.
 P3_ANIM=0 disables everything; P3_ANIM_FEMALE=0 leaves the female file stock; P3_ANIM_FEMALE_CLIPS="1,2,3,4,6,29" overrides.
 P3_JUMP=1 swaps in the custom sprint-pose jump (clip 29); default is the stock jump (it looked like running when standing).
-Knife (assets/knife.bin, built by tools/anim/make_knife.py from the GTA SA Better Animations knife.ifp): clip 50 (held-weapon state 0 = knife) gets a
-hold pose + slash on male and female; scripts/patch_knife.py keeps its layer weight at 1.0. P3_KNIFE=0 disables.
+Knife (assets/knife.bin, built by tools/anim/make_attacks.py): clip 50 (held-weapon state 0 = knife) gets 4 attacks of 30 frames on male and female;
+scripts/patch_knife.py plays one per attack and leaves the arms stock when idle. P3_KNIFE=0 disables.
 """
 import lzma, os, shutil, struct, subprocess, sys, tempfile, zipfile
 

@@ -89,8 +89,8 @@ python3 "$ROOT/scripts/patch_radio_ui.py" "$WORK/stage/split_config.arm64_v8a.ap
 # Camera button in the vehicle HUD, next to the stock Radio button (toggles IN VEHICLE camera First/Third person; appends to the patch_menu cave, so it must run after patch_menu.py). P3_CAMERA_BTN=0 disables.
 python3 "$ROOT/scripts/patch_camera_btn.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
-# Knife hold pose: keeps the knife's arm layer (held-weapon state 0, clip 50, written by patch_anim.py) at weight 1.0 (appends to the patch_menu cave, so it runs after patch_menu.py
-# and before patch_licm.py). P3_KNIFE=0 disables.
+# Knife: stock arms when idle, a different attack each time (clip 50, written by patch_anim.py). Appends to the patch_menu cave, so it runs after
+# patch_menu.py and before patch_licm.py. P3_KNIFE=0 disables.
 python3 "$ROOT/scripts/patch_knife.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
 # FPS BOOST data (v3.0.4 only): replacement shader modules (fewer cloud march steps + loop-invariant hoisting) appended to the end of the patch_menu cave, so it

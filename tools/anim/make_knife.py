@@ -1,4 +1,4 @@
-"""Builds the knife clip (hold pose + slash) for clip 50 and writes assets/knife.bin.
+"""Builds the knife clip (hold pose + slash) for clip 50 and writes the slash (assets/knife_slash.bin, input of make_attacks.py).
 
 Source: the GTA SA "Better Animations" pack, `knife_IDLE` (hold pose, both arms) and `knife_1` (slash) from knife.ifp, with the pack's `IDLE_stance`
 (ped.ifp) as the reference stance. BOTH arms come from the pack: the knife hand AND the guard hand (the old clip animated only the right arm with a
@@ -23,7 +23,7 @@ Game side (libpayback3.so v3.0.4, anim builder 0x124a90, read from the real lib 
   attack timer [char+0x678] counts up from negative to 0, then stays 0; layer phase = clamp(1 + timer/100, 0, 1), so frame 0 plays at the start of a
   throw and the last frame plays when it ends AND for as long as the knife is just held => the clip starts and ends on the hold pose.
 
-Usage: make_knife.py <male.dat(lzma)> <ped.ifp> <knife.ifp> <out.bin> [preview.png]
+Usage: make_knife.py <male.dat(lzma)> <ped.ifp> <knife.ifp> assets/knife_slash.bin [preview.png]
 Container: u8 count, then per clip: u8 slot, u32 byte length, clip bytes (u16 frames, u16 fps, data = animlib.enc_clip format).
 """
 import sys, os, struct; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
