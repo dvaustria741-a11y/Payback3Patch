@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Builds the knife clips (hold pose + slash) from the GTA SA "Better Animations" knife.ifp, retargeted onto the Payback 3 skeleton
-(same retarget as gta_retarget.py). One clip per game slot, written to assets/knife.bin.
+"""Builds the knife clip (hold pose + slash) from the GTA SA "Better Animations" knife.ifp, retargeted onto the Payback 3 skeleton
+(same retarget as gta_retarget.py). Written to assets/knife.bin.
 
-Game side (libpayback3.so v3.0.4, anim builder 0x124a90, read from the real lib):
-  state word [char+0x604] = held weapon id. Id 0x64 uses clips 43 / 44 / 45, id 0x65 uses clips 51 / 52 (arm layers).
-  attack timer [char+0x678] counts up from a negative value to 0, then stays 0. Layer phase s0 = clamp(1 + timer/88, 0, 1) (0x126398-0x1263a8),
-  so frame 0 plays at the start of an attack, the last frame plays when it ends AND for the whole time the weapon is just held.
-  => every clip here starts on the hold pose, slashes, and ends on the hold pose (the stock last frame was a frozen pose = the "statue").
-Only the upper body is retargeted (spine/head/both arms). Pelvis, legs, feet and the grip bone 24 (weapon attach, rotated ~90 deg in the stock
-clips) are copied from the stock slot so the layer keeps the stock mask behaviour.
+Game side (libpayback3.so v3.0.4, anim builder 0x124a90, read from the real lib and checked against a P3Probe.bin taken with the knife held):
+  held-weapon state [char+0x604] = 0 is the knife (probe: state 0, ammo [char+0x618] 20; the pistol is state 13). State 0 uses ONE arm-layer clip, clip 50
+  (0x1261d8), and the layer weight is the aim ramp [char+0x5de] (0 idle, 40 = full while Shoot is held), so at idle there was no layer at all (the "statue").
+  attack timer [char+0x678] counts up from negative to 0, then stays 0 (probe: 100 while held). Layer phase s0 = clamp(1 + timer/100, 0, 1) (0x1261c0),
+  so frame 0 plays at the start of a throw, the last frame plays when it ends AND for as long as the knife is just held.
+  => the clip starts on the hold pose, slashes, and ends on the hold pose; scripts/patch_knife.py keeps the layer weight at 1.0 for state 0.
+Only the upper body is retargeted (spine/head/both arms). Pelvis, legs, feet and the grip bone 24 (weapon attach) are copied from the stock slot.
 
 Usage: make_knife.py <male.dat(lzma)> <ped.ifp> <knife.ifp> <out.bin> [preview.png]
 Container: u8 count, then per clip: u8 slot, u32 byte length, clip bytes (u16 frames, u16 fps, data = animlib.enc_clip format).
@@ -16,9 +16,7 @@ Container: u8 count, then per clip: u8 slot, u32 byte length, clip bytes (u16 fr
 import sys, os, struct; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np, animlib as L, gta_retarget as G
 
-SLOTS = {43: 'slash', 44: 'slash', 45: 'hold', 51: 'slash', 52: 'hold'}
-# 0x64 -> primary 43 (44 = single-clip fallback), second layer 45; 0x65 -> primary 51, second layer 52. The second layer is crossfaded in by the aim ramp with a
-# movement-driven phase (s9, not the attack timer), so it is a plain hold pose: any blend stays on the hold pose.
+SLOTS = {50: 'slash'}   # the knife's only arm-layer clip (state 0)
 REST_SLOT = 44                    # its last frame is the plain rest pose for every bone except the pelvis (bones 1,2)
 KEEP = [1, 2, 8, 9, 16, 17, 18, 19, 24, 25, 26]   # copied from the stock slot: root/pelvis, legs, feet, weapon grip
 LOCK = {2, 8, 9, 16, 17, 18, 19}                  # MAP entries that must not follow the GTA pose (pelvis + legs)
@@ -64,7 +62,7 @@ if __name__ == '__main__':
         nf = struct.unpack('<H', data[:2])[0]
         assert len(data) == 4 + 396 * nf and struct.unpack('<H', data[2:4])[0] == FPS
         out += struct.pack('<BI', s, len(data)) + data
-        if s == 43: previews = (P, Q)
+        if s == 50: previews = (P, Q)
     open(sys.argv[4], 'wb').write(out)
     print('knife.bin: %d bytes, %d clips' % (len(out), len(SLOTS)))
     if len(sys.argv) > 5:

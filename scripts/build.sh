@@ -59,9 +59,6 @@ python3 "$ROOT/scripts/patch_anim.py" "$WORK/stage/base.apk"
 # Play the jump clip while walking/running too (the game only plays it when standing still). P3_RUNJUMP=0 disables.
 python3 "$ROOT/scripts/patch_jump.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
-# Knife: hold pose that stays on + slash (clips written by patch_anim.py; this makes weapon id 0x64 use the always-on two-clip layer). P3_KNIFE=0 disables.
-python3 "$ROOT/scripts/patch_knife.py" "$WORK/stage/split_config.arm64_v8a.apk"
-
 # Native patch (sharper textures): global negative mip LOD bias in the arm64 split. P3_MIP_BIAS=0 disables.
 if [ "${P3_RUNTIME:-1}" = "0" ]; then python3 "$ROOT/scripts/patch_native.py" "$WORK/stage/split_config.arm64_v8a.apk"; fi
 
@@ -91,6 +88,10 @@ python3 "$ROOT/scripts/patch_radio_ui.py" "$WORK/stage/split_config.arm64_v8a.ap
 
 # Camera button in the vehicle HUD, next to the stock Radio button (toggles IN VEHICLE camera First/Third person; appends to the patch_menu cave, so it must run after patch_menu.py). P3_CAMERA_BTN=0 disables.
 python3 "$ROOT/scripts/patch_camera_btn.py" "$WORK/stage/split_config.arm64_v8a.apk"
+
+# Knife hold pose: keeps the knife's arm layer (held-weapon state 0, clip 50, written by patch_anim.py) at weight 1.0 (appends to the patch_menu cave, so it runs after patch_menu.py
+# and before patch_licm.py). P3_KNIFE=0 disables.
+python3 "$ROOT/scripts/patch_knife.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
 # FPS BOOST data (v3.0.4 only): replacement shader modules (fewer cloud march steps + loop-invariant hoisting) appended to the end of the patch_menu cave, so it
 # must run last of the lib patches and after patch_shaders.py (it reads the final Shaders.pack). Needs spirv-tools. P3_LICM=0 disables (also removes the row).
