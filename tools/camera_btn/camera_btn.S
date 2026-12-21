@@ -238,9 +238,8 @@ common:
     movk x8, #0x537, lsl #16
     add x8, x27, x8
     ldr w9, [x8]
-    sub w9, w9, #2
-    cmp w9, #1
-    b.hi 9f
+    cmp w9, #2
+    b.ne 9f
     ldr w1, [sp, #24]
     ldr s0, [sp, #56]
     ldr s1, [sp, #60]
@@ -330,6 +329,7 @@ probe_start:
     str w21, [x19, #16]
     str x0, [x19, #8]
     str xzr, [x19, #24]
+    str wzr, [x19, #32]
     str wzr, [x19]
     mov w8, #1
     str w8, [x19, #4]
@@ -346,80 +346,69 @@ probe_cue:
     CALL 0x1c91e0
     ldp x29, x30, [sp], #16
     ret
+// probe_sample(w0 = kind: 0 released, 1 holding Shoot): writes one sample to P3Probe.bin
+//   header 32 bytes: u32 'PRB3', u32 kind, u32 seq, u32 ped-present, u64 player record ptr, u64 ped ptr
+//   then 0x100 bytes of the player record, 0x1800 bytes of the ped (only if present), 0x100 bytes at 0x2facc00, 0x400 at 0x2fb0e00, 0x400 at 0x4490e00, 0x200 at 0x304e200
+// The record and ped are found exactly like the game's camera mode selector 0x26a02c does it.
 .balign 16
-probe_obj:
-    stp x29, x30, [sp, #-48]!
-    mov x29, sp
-    stp x19, x20, [sp, #16]
-    PSTATE x19
-    ldr x20, [x19, #8]
-    LIBADDR x12, 0x2fb0e38
-    ldr x13, [x12]
-    sub sp, sp, #32
-    str w0, [sp]
-    ldr w8, [x19, #4]
-    str w8, [sp, #4]
-    ldr w9, [x19]
-    str w9, [sp, #8]
-    cmp x13, #0
-    cset w10, ne
-    str w10, [sp, #12]
-    str x13, [sp, #16]
-    mov x0, sp
-    mov x1, #16
-    mov x2, #1
-    mov x3, x20
-    CALL 0x5b3c30
-    ldr x0, [sp, #16]
-    cbz x0, 5f
-    mov x1, #0x1000
-    mov x2, #1
-    mov x3, x20
-    CALL 0x5b3c30
-5:
-    add sp, sp, #32
-    ldp x19, x20, [sp, #16]
-    ldp x29, x30, [sp], #48
-    ret
-.balign 16
-probe_diff:
-    stp x29, x30, [sp, #-80]!
+probe_sample:
+    stp x29, x30, [sp, #-96]!
     mov x29, sp
     stp x19, x20, [sp, #16]
     stp x21, x22, [sp, #32]
-    stp x23, x24, [sp, #48]
-    mov w24, w0
+    str w0, [sp, #52]
     PSTATE x19
     ldr x20, [x19, #8]
-    ldr x21, [x19, #24]
-    LIBADDR x22, 0x2d00000
-    mov x23, xzr
+    LIBADDR x8, 0x2facc70
+    ldrsw x8, [x8]
+    LIBADDR x9, 0x2fb0e40
+    add x21, x9, x8, lsl #8
+    ldrh w10, [x21, #0xc2]
+    mov w11, #0xffff
+    cmp w10, w11
+    b.ne 1f
+    ldrh w10, [x21, #0xc0]
 1:
-    ldr w8, [x21, x23]
-    ldr w9, [x22, x23]
-    cmp w8, w9
-    b.eq 2f
-    sub sp, sp, #16
-    str w24, [sp]
-    str w23, [sp, #4]
-    str w8, [sp, #8]
-    str w9, [sp, #12]
-    mov x0, sp
-    mov x1, #16
+    sxth x10, w10
+    LIBADDR x9, 0x2face38
+    ldr x22, [x9, x10, lsl #3]
+    movz w8, #0x5250
+    movk w8, #0x3342, lsl #16
+    str w8, [sp, #48]
+    ldr w8, [x19, #32]
+    str w8, [sp, #56]
+    cmp x22, #0
+    cset w8, ne
+    str w8, [sp, #60]
+    str x21, [sp, #64]
+    str x22, [sp, #72]
+    add x0, sp, #48
+    mov x1, #32
     mov x2, #1
     mov x3, x20
     CALL 0x5b3c30
-    add sp, sp, #16
+    mov x0, x21
+    mov x1, #0x100
+    mov x2, #1
+    mov x3, x20
+    CALL 0x5b3c30
+    cbz x22, 2f
+    mov x0, x22
+    mov x1, #0x1800
+    mov x2, #1
+    mov x3, x20
+    CALL 0x5b3c30
 2:
-    add x23, x23, #4
-    mov x8, #0x600000
-    cmp x23, x8
-    b.lo 1b
-    ldp x23, x24, [sp, #48]
+    DUMP 0x2facc00, 0x100
+    DUMP 0x2fb0e00, 0x400
+    DUMP 0x4490e00, 0x400
+    DUMP 0x304e200, 0x200
     ldp x21, x22, [sp, #32]
     ldp x19, x20, [sp, #16]
-    ldp x29, x30, [sp], #80
+    ldp x29, x30, [sp], #96
     ret
+// probe_step: runs every frame while on foot. 180 frames idle -> sample (released) + click, Scope bright = HOLD Shoot;
+// 300 frames -> sample (holding) + click, Scope normal = RELEASE; 300 frames -> sample (released) + click; repeats for 4 cycles, then the file is closed.
 .balign 16
 probe_step:
     stp x29, x30, [sp, #-48]!
@@ -435,60 +424,39 @@ probe_step:
     b.ne 2f
     cmp w9, #180
     b.lo 9f
-    mov x0, #0x600000
-    CALL 0x5b3910
-    cbz x0, 7f
-    str x0, [x19, #24]
-    mov x20, x0
-    LIBADDR x1, 0x2d00000
-    mov x2, #0x600000
-    mov x0, x20
-    CALL 0x5b37f0
-    mov w0, #0x41
-    bl probe_obj
+    mov w0, #0
+    bl probe_sample
     bl probe_cue
     str wzr, [x19]
     mov w8, #2
     str w8, [x19, #4]
     b 9f
 2:
+    cmp w9, #300
+    b.lo 9f
     cmp w8, #2
     b.ne 3f
-    cmp w9, #240
-    b.lo 9f
-    mov w0, #0x42
-    bl probe_diff
-    mov w0, #0x42
-    bl probe_obj
+    mov w0, #1
+    bl probe_sample
+    bl probe_cue
+    str wzr, [x19]
     mov w8, #3
     str w8, [x19, #4]
     b 9f
 3:
-    cmp w8, #3
-    b.ne 4f
-    cmp w9, #400
-    b.lo 9f
-    mov w0, #0x62
-    bl probe_diff
-    mov w0, #0x62
-    bl probe_obj
+    mov w0, #0
+    bl probe_sample
     bl probe_cue
     str wzr, [x19]
-    mov w8, #4
+    ldr w10, [x19, #32]
+    add w10, w10, #1
+    str w10, [x19, #32]
+    cmp w10, #4
+    b.hs 4f
+    mov w8, #2
     str w8, [x19, #4]
     b 9f
 4:
-    cmp w9, #300
-    b.lo 9f
-    mov w0, #0x43
-    bl probe_diff
-    mov w0, #0x43
-    bl probe_obj
-    bl probe_cue
-    ldr x0, [x19, #24]
-    CALL 0x5b3920
-    str xzr, [x19, #24]
-7:
     ldr x0, [x19, #8]
     CALL 0x115438
     str wzr, [x19, #4]
