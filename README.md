@@ -149,3 +149,6 @@ PNGs listed in `assets/hud/hud.json` are drawn on the HUD, on foot and/or in veh
 
 ## Scope button icon
 The Scope button now uses its own crosshair (`assets/glyphs/scope_135.png`, white + alpha) instead of the stock Shoot crosshair; `scripts/patch_glyphs.py` writes it into `FE.amct`. The Shoot button is unchanged. Patch run checked; not tested on a device.
+
+## Crash bisect builds
+Temporary. Each push builds `Payback3-stage1` (menu / FPS patches), `stage2` (+ radio, camera button, jump, knife) and `stage3` (+ HUD images). The full build (+ FPS BOOST) is the one that crashed on open. Not tested on a device.
