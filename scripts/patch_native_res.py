@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Patch libpayback3.so (arm64) inside split_config.arm64_v8a.apk: render the scene at full resolution (NATIVE RES).
 
-The game keeps one float, AGAPI_screen_taa_scale (data word at vaddr 0x5d475c in v3.0.4, initial value 0.5). It is read in
-exactly three places (0x173058 render-target creation, 0x177524 the g_dynRes[QUARTER] size asserts, 0x189c70 the g_dynRes tier
+The game keeps one float, AGAPI_screen_taa_scale (data word at vaddr 0x5d656c in v3.0.4, initial value 0.5). It is read in
+exactly three places (0x173acc render-target creation, 0x177f98 the g_dynRes[QUARTER] size asserts, 0x18a790 the g_dynRes tier
 table). Every scene target is allocated as  alloc_size * taa_scale  (the indirect-light targets as  alloc_size * taa_scale * 0.5),
 and the TAA pass then upsamples that to the screen: that is the soft / grainy look. This patch sets the value to 1.0, so the scene
 is drawn at the full allocated size (4x the pixels: expect a big FPS cost). Nothing is written at run time: it is a data constant.
@@ -14,8 +14,8 @@ Site check: the initial value must be 0.5 and the three loads must still be `ldr
 import os, struct, sys, zipfile
 
 LIB = 'lib/arm64-v8a/libpayback3.so'
-SCALE_VA = 0x5d475c
-LOAD_SITES = (0x173064, 0x17752c, 0x189c7c)      # the three `ldr s?,[x?,#0x75c]`
+SCALE_VA = 0x5d656c
+LOAD_SITES = (0x173ad8, 0x177fa0, 0x18a79c)      # the three `ldr s?,[x?,#0x75c]`
 NEW = 1.0
 
 

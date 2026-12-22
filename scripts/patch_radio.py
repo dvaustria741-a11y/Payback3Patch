@@ -28,15 +28,15 @@ PHDR_LOAD3 = 0x40 + 3 * 0x38
 
 # ---- v3.0.4 sites (read from the base lib dex-free: update fn, music state tables) ----------------------------------
 CFG = dict(
-    CAVE=0x5380000, BSS_OLD_END=0x537bed8,
-    UPDATE=0x1c3abc, UPDATE_WORD0=0xD10643FF,        # sub sp, sp, #0x190 (first instruction of the music manager update)
-    STATE=0x2d70b44,                                  # active music state; 4..8 = radio station 0..4
-    NCOUNT=0x2d70b40,                                 # number of songs in the names table
-    TRACK=0x2d70b60,                                  # u32[state] current track index of each state
-    POS=0x2d70ba8,                                    # u32[state] elapsed ticks / resume position of each state
-    STREAM=0x2d70810,                                 # current stream slot (pointer)
-    STOP=0x1baf44,                                    # stop stream: x0 = &slot (clears the slot)
-    F_OPEN=0x1150e8, F_READ=0x115410, F_CLOSE=0x115438,
+    CAVE=0x5380000, BSS_OLD_END=0x537de58,
+    UPDATE=0x1c532c, UPDATE_WORD0=0xD10643FF,        # sub sp, sp, #0x190 (first instruction of the music manager update)
+    STATE=0x2d72a4c,                                  # active music state; 4..8 = radio station 0..4
+    NCOUNT=0x2d72a48,                                 # number of songs in the names table
+    TRACK=0x2d72a68,                                  # u32[state] current track index of each state
+    POS=0x2d72ab0,                                    # u32[state] elapsed ticks / resume position of each state
+    STREAM=0x2d72718,                                 # current stream slot (pointer)
+    STOP=0x1bc7b4,                                    # stop stream: x0 = &slot (clears the slot)
+    F_OPEN=0x115668, F_READ=0x115990, F_CLOSE=0x1159b8,
 )
 RBSS_OFF = 0x400            # radio words at BSS_OLD_END + 0x400: [0] frame counter, [4] last applied song number
 POLL_MASK = 0x3F            # poll every 64th update call
@@ -115,8 +115,8 @@ def build(cave_base, c):
 def patch_so(data):
     d = bytearray(data)
     c = CFG
-    if not (len(d) > c['UPDATE'] + 4 and w(d, c['UPDATE']) == c['UPDATE_WORD0'] and w(d, 0x1c35a4) == 0xA9BE7BFD
-            and w(d, c['STOP']) == 0xA9BE7BFD and w(d, c['F_CLOSE']) == 0x14000000 | ((0x5b39d0 - c['F_CLOSE']) // 4 & 0x3FFFFFF)):
+    if not (len(d) > c['UPDATE'] + 4 and w(d, c['UPDATE']) == c['UPDATE_WORD0'] and w(d, 0x1c4e14) == 0xA9BE7BFD
+            and w(d, c['STOP']) == 0xA9BE7BFD and w(d, c['F_CLOSE']) == 0x14000000 | ((0x5b5800 - c['F_CLOSE']) // 4 & 0x3FFFFFF)):
         print('patch_radio: lib is not v3.0.4, skipped'); return bytes(d)
     nt = struct.unpack_from('<IIQQQQQQ', d, PHDR_NOTE)
     if nt[0] == 4:

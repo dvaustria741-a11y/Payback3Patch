@@ -2,14 +2,13 @@
 
 Builds a re-signed (and optionally patched) Payback 3 split APK set in GitHub Actions.
 
-Target build (read from the manifest of the `.apks` this repo was set up with):
-`net.apex_designs.pb3`, versionCode 20 (v3.0.3) or 22 (v3.0.4). The build aborts on any other package or versionCode. On v3.0.4 the 120 FPS option and the in-game graphics rows are off (not ported yet); the workflow values are baked in instead.
+Target build: `net.apex_designs.pb3`, **versionCode 24 (v3.0.5)**. The build aborts on any other package or versionCode. For 3.0.3 / 3.0.4 use a commit from before the 3.0.5 port.
 
 ## 1. Place the original .apks (once)
 
 1. Repo page > **Releases** > **Draft a new release**.
 2. Tag: `base-apk` (create new tag on publish). Title: anything.
-3. Attach `Payback_3_3_0_4_HQ.apks` (v3.0.4 with the HD textures bundled as `assets/hq_pack.zip`) (drag it in or use the attach box; GitHub allows 2 GB per asset).
+3. Attach `Payback_3_3_0_5_HQ.apks` (v3.0.5 with the HD textures bundled as `assets/hq_pack.zip`) (drag it in or use the attach box; GitHub allows 2 GB per asset).
 4. **Publish release**. Exactly one `.apks` file may be on that release.
 
 The repo is public, so release assets are public too.
@@ -38,6 +37,11 @@ Split APKs Installer (SAI), or on a PC: unzip it and run `adb install-multiple *
 ## Auto-build
 Every push to `main` builds and signs the patched split set in GitHub Actions (no manual run needed).
 Manual run: Actions > Build patched Payback 3 > Run workflow.
+
+## 3.0.5 port
+All patches were moved from v3.0.4 to v3.0.5 by matching the two `libpayback3.so` files instruction by instruction (98.4 % matched). Sections below describe the patches; **addresses quoted in them are the 3.0.4 / 3.0.3 ones**, the scripts hold the current 3.0.5 addresses.
+Changes besides addresses: the on-foot HUD pause-button draws are at `0x201210` / `0x2011e4`; the fog skip globals moved inside their page; the run-jump code now lives in the patch_menu cave (3.0.5 has no padding run big enough), so `patch_jump.py` runs after `patch_menu.py`; `radio_ui.bin` (no source in the repo) had its embedded addresses rewritten in place.
+Verified: `scripts/build.sh` completes on the 3.0.5 HQ set; patched words and embedded addresses compared against the patched 3.0.4 library. **Not tested on a device.** The `tools/licm/test_*.py` emulation tests still use 3.0.4 addresses and were not run.
 
 ## 120 FPS
 `scripts/patch_fps.py` adds **120** to the in-game Graphics > Target FPS list (list becomes 120 / 60 / 40 / 30). It is only offered when the display runs at about 120 Hz (the game's own refresh-rate check), so other phones keep the old list. 120 is the first entry, so it is the default on a fresh install; pick another value in the menu if a setting was saved earlier. Patches the arm64 `libpayback3.so` (init list, label blocks, phrase lookup for the "120" text), no Phrases file change. Workflow input `fps120` (default on); `P3_FPS120=0` disables. Verified by emulating the patched code; not yet tested on a device.

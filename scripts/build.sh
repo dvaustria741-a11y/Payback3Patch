@@ -6,7 +6,7 @@ set -euo pipefail
 
 # Provenance: read from the uploaded .apks (base.apk manifest), not assumed.
 EXPECTED_PACKAGE="net.apex_designs.pb3"
-SUPPORTED_VERSION_CODES="20 22"   # 20 = v3.0.3, 22 = v3.0.4
+SUPPORTED_VERSION_CODES="24"   # 24 = v3.0.5
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$ROOT/work"
@@ -56,9 +56,6 @@ python3 "$ROOT/scripts/patch_glyphs.py" "$WORK/stage/base.apk"
 # Custom male player-character animations (from the AdarshMPro mod). P3_ANIM=0 disables.
 python3 "$ROOT/scripts/patch_anim.py" "$WORK/stage/base.apk"
 
-# Play the jump clip while walking/running too (the game only plays it when standing still). P3_RUNJUMP=0 disables.
-python3 "$ROOT/scripts/patch_jump.py" "$WORK/stage/split_config.arm64_v8a.apk"
-
 # Native patch (sharper textures): global negative mip LOD bias in the arm64 split. P3_MIP_BIAS=0 disables.
 if [ "${P3_RUNTIME:-1}" = "0" ]; then python3 "$ROOT/scripts/patch_native.py" "$WORK/stage/split_config.arm64_v8a.apk"; fi
 
@@ -88,6 +85,9 @@ python3 "$ROOT/scripts/patch_radio_ui.py" "$WORK/stage/split_config.arm64_v8a.ap
 
 # Camera button in the vehicle HUD, next to the stock Radio button (toggles IN VEHICLE camera First/Third person; appends to the patch_menu cave, so it must run after patch_menu.py). P3_CAMERA_BTN=0 disables.
 python3 "$ROOT/scripts/patch_camera_btn.py" "$WORK/stage/split_config.arm64_v8a.apk"
+
+# Play the jump clip while walking/running too (the game only plays it when standing still). Its code goes in the patch_menu cave, so it runs after patch_menu.py. P3_RUNJUMP=0 disables.
+python3 "$ROOT/scripts/patch_jump.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
 # Knife: stock arms when idle, a different attack each time (clip 50, written by patch_anim.py). Appends to the patch_menu cave, so it runs after
 # patch_menu.py and before patch_licm.py. P3_KNIFE=0 disables.

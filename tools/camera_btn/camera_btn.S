@@ -24,15 +24,15 @@ camera_btn_hook:
     fmadd s1, s9, s1, s15
     fcvtzs w0, s0
     fcvtzs w1, s1
-    CALL 0x203ae0
+    CALL 0x205728
     tst w0, #0xff
     b.eq 1f
     tst w23, #0xff
     b.eq 2f
     mov w0, #0x20
     mov w1, #0xac44
-    CALL 0x1c91e0
-    movz w8, #0x2010
+    CALL 0x1caa50
+    movz w8, #0x3fd0
     movk w8, #0x427, lsl #16
     add x8, x27, x8
     ldr w9, [x8]
@@ -48,10 +48,10 @@ camera_btn_hook:
     orr w8, w8, #0xffffff
     str w8, [sp, #48]
     mov w0, #0x1ad
-    CALL 0x24da1c
+    CALL 0x24f6b4
     str s0, [sp, #32]
     mov w0, #0x1a4
-    CALL 0x24da1c
+    CALL 0x24f6b4
     ldr s1, [sp, #32]
     movz w8, #0xcccd
     movk w8, #0x3f4c, lsl #16
@@ -65,14 +65,14 @@ camera_btn_hook:
     fmadd s3, s3, s2, s15
     str s3, [sp, #40]
     mov w0, #0x1a4
-    CALL 0x24da40
+    CALL 0x24f6d8
     ldr s3, [sp, #40]
     fmov s1, #-0.50000000
     fmadd s1, s0, s1, s3
     ldr s0, [sp, #36]
     ldr w1, [sp, #48]
     mov w0, #0x1a4
-    CALL 0x24d374
+    CALL 0x24f004
     fmadd s10, s9, s14, s10
     ldr x27, [sp, #16]
     ldp x29, x30, [sp], #64
@@ -81,7 +81,7 @@ camera_btn_hook:
     adr \reg, cfg_vaddr
     ldr w\tmp, [\reg]
     sub \reg, \reg, x\tmp
-    movz x\tmp, #0xc458
+    movz x\tmp, #0xe3d8
     movk x\tmp, #0x537, lsl #16
     add \reg, \reg, x\tmp
 .endm
@@ -121,9 +121,9 @@ foot_hook:
     adr x27, cfg_vaddr
     ldr w17, [x27]
     sub x27, x27, x17
-    CALL 0x24d374
+    CALL 0x24f004
 common:
-    movz x8, #0xc458
+    movz x8, #0xe3d8
     movk x8, #0x537, lsl #16
     add x8, x27, x8
     ldrb w9, [x8]
@@ -132,16 +132,16 @@ common:
     b 9f
 1:
     mov w0, #0x1a2
-    CALL 0x24da1c
+    CALL 0x24f6b4
     str s0, [sp, #36]
     fmov s1, #4.75000000
     ldr s2, [sp, #28]
     fmadd s2, s0, s1, s2
     str s2, [sp, #40]
     mov w0, #0x1a2
-    CALL 0x24da40
+    CALL 0x24f6d8
     str s0, [sp, #44]
-    movz x8, #0xa9e0
+    movz x8, #0xc870
     movk x8, #0x5c, lsl #16
     add x8, x27, x8
     ldr x8, [x8]
@@ -155,20 +155,20 @@ common:
     fcvtzs w1, s1
     fcvtzs w2, s2
     fcvtzs w3, s3
-    CALL 0x203ae0
+    CALL 0x205728
     tst w0, #0xff
     b.eq 3f
     mov w0, #0x20
     mov w1, #0xac44
-    CALL 0x1c91e0
-    movz w8, #0x2014
+    CALL 0x1caa50
+    movz w8, #0x3fd4
     movk w8, #0x427, lsl #16
     add x8, x27, x8
     ldr w9, [x8]
     cmp w9, #0
     cset w9, eq
     str w9, [x8]
-    movz x8, #0xa9e0
+    movz x8, #0xc870
     movk x8, #0x5c, lsl #16
     add x8, x27, x8
     ldr x8, [x8]
@@ -178,13 +178,13 @@ common:
     ldr s0, [sp, #40]
     ldr s1, [sp, #32]
     mov w0, #0x1a4
-    CALL 0x24d374
+    CALL 0x24f004
     // ---- Scope button: right of the camera button, own glyph 0x2a2 (stock Shoot crosshair rect, see patch_glyphs.py) ----
     mov w0, #0x2a2
-    CALL 0x24da1c
+    CALL 0x24f6b4
     str s0, [sp, #48]
     mov w0, #0x2a2
-    CALL 0x24da40
+    CALL 0x24f6d8
     str s0, [sp, #52]
     ldr s1, [sp, #36]
     fmov s2, #1.75000000
@@ -201,7 +201,7 @@ common:
     ldr s3, [sp, #52]
     fmadd s2, s3, s4, s2
     str s2, [sp, #60]
-    movz x8, #0xa9e0
+    movz x8, #0xc870
     movk x8, #0x5c, lsl #16
     add x8, x27, x8
     ldr x8, [x8]
@@ -215,19 +215,19 @@ common:
     fcvtzs w1, s1
     fcvtzs w2, s2
     fcvtzs w3, s3
-    CALL 0x203ae0
+    CALL 0x205728
     tst w0, #0xff
     b.eq 4f
     mov w0, #0x20
     mov w1, #0xac44
-    CALL 0x1c91e0
-    movz x8, #0xc498
+    CALL 0x1caa50
+    movz x8, #0xe418
     movk x8, #0x537, lsl #16
     add x8, x27, x8
     ldrb w9, [x8]
     eor w9, w9, #1
     strb w9, [x8]
-    movz x8, #0xa9e0
+    movz x8, #0xc870
     movk x8, #0x5c, lsl #16
     add x8, x27, x8
     ldr x8, [x8]
@@ -237,8 +237,8 @@ common:
     ldr s0, [sp, #56]
     ldr s1, [sp, #60]
     mov w0, #0x2a2
-    CALL 0x24d374
-    movz x8, #0xc498
+    CALL 0x24f004
+    movz x8, #0xe418
     movk x8, #0x537, lsl #16
     add x8, x27, x8
     ldrb w9, [x8]
@@ -247,7 +247,7 @@ common:
     ldr s0, [sp, #56]
     ldr s1, [sp, #60]
     mov w0, #0x2a2
-    CALL 0x24d374
+    CALL 0x24f004
 9:
     ldr x27, [sp, #16]
     ldp x29, x30, [sp], #64
@@ -263,12 +263,12 @@ foot_hook2:
     adr x27, cfg_vaddr
     ldr w17, [x27]
     sub x27, x27, x17
-    CALL 0x24983c
+    CALL 0x24b4a4
     b common
 .balign 16
 aim_hook:
-    // replaces `ldrh w9, [x19, #2176]` at 0x2e18fc (end of the per-player button input; x19 = ped, x23 = player slot). With Scope on, marks Shoot as
-    // held in the single-player fire table (0x2ffe018), so every reader of the button (camera, aim drag, body, player update) sees it.
+    // replaces `ldrh w9, [x19, #2176]` at 0x2e37b8 (end of the per-player button input; x19 = ped, x23 = player slot). With Scope on, marks Shoot as
+    // held in the single-player fire table (0x2ffff18), so every reader of the button (camera, aim drag, body, player update) sees it.
     // Written as 2 (real input writes 1) so our own value is never taken for a real press. fire_hook drops the shot.
     ldrh w9, [x19, #2176]
     stp x8, x10, [sp, #-48]!
@@ -278,10 +278,10 @@ aim_hook:
     adr x17, cfg_vaddr
     ldr w16, [x17]
     sub x17, x17, x16
-    movz x16, #0xcc70
+    movz x16, #0xeb70
     movk x16, #0x2fa, lsl #16
     ldrsw x8, [x17, x16]
-    movz x16, #0x0e40
+    movz x16, #0x2d40
     movk x16, #0x2fb, lsl #16
     add x10, x17, x16
     add x10, x10, x8, lsl #8
@@ -292,17 +292,17 @@ aim_hook:
     ldrh w11, [x10, #0xc0]
 1:
     sxth x11, w11
-    movz x16, #0xce38
+    movz x16, #0xed38
     movk x16, #0x2fa, lsl #16
     add x16, x17, x16
     ldr x8, [x16, x11, lsl #3]
     cmp x8, x19
     b.ne 9f                      // another player: leave `injected` alone
-    movz x16, #0xc4d8
+    movz x16, #0xe458
     movk x16, #0x537, lsl #16
     add x11, x17, x16            // &injected
     str xzr, [x11]
-    movz x16, #0xe018
+    movz x16, #0xff18
     movk x16, #0x2ff, lsl #16
     add x10, x17, x16
     add x10, x10, x23            // &fire[slot]
@@ -313,11 +313,11 @@ aim_hook:
     b.ne 2f
     strb wzr, [x10]              // drop our old mark, then decide again
 2:
-    movz x16, #0xc498
+    movz x16, #0xe418
     movk x16, #0x537, lsl #16
     ldrb w8, [x17, x16]
     cbz w8, 9f
-    movz x16, #0xc458
+    movz x16, #0xe3d8
     movk x16, #0x537, lsl #16
     ldrb w8, [x17, x16]
     cbnz w8, 9f
@@ -345,13 +345,13 @@ aim_hook:
     ret
 .balign 16
 fire_hook:
-    // replaces `strb w8, [x19, #1500]` at 0x2c9d98 (weapon update, x19 = ped, w25 = fire). The shot timer is already reset as for a real shot;
+    // replaces `strb w8, [x19, #1500]` at 0x2cbaa0 (weapon update, x19 = ped, w25 = fire). The shot timer is already reset as for a real shot;
     // for the injected ped, clear w25 so no bullet, ammo use or shot sound follows. x9 and x10 are live in the caller.
     strb w8, [x19, #1500]
     adr x17, cfg_vaddr
     ldr w16, [x17]
     sub x17, x17, x16
-    movz x16, #0xc4d8
+    movz x16, #0xe458
     movk x16, #0x537, lsl #16
     ldr x16, [x17, x16]
     cmp x16, x19

@@ -2,21 +2,21 @@
 """Patch libpayback3.so (arm64) inside split_config.arm64_v8a.apk: NO JITTER.
 
 The game moves the camera by a sub-pixel offset every frame (a 64-point sequence, amplitude A = 1.5 at taa_scale 0.5) so that TAA can
-rebuild detail from many frames. In the function at 0x3a2df8 the amplitude is computed at 0x3a4e88:
+rebuild detail from many frames. In the function at 0x3a4ec8 the amplitude is computed at 0x3a6f58:
     fmadd s1, s0, s2, s1        ; A = t * -0.3 + 1.5
-and then multiplied into both table values (0x3a4e9c / 0x3a4ea0) and stored as the jitter (also used for the projection translation and
+and then multiplied into both table values (0x3a6f6c / 0x3a6f70) and stored as the jitter (also used for the projection translation and
 the TAA push constants pc0.xy / pc1.xy). This patch replaces that one instruction with `movi d1, #0` (A = 0), so the jitter is exactly 0 on every
 frame: the picture no longer moves between frames (no shimmer, no dotted pattern from the jitter).
 Cost: TAA can no longer gather sub-pixel detail, so edges are not anti-aliased by the jitter and the half-size image is upsampled
 without it (patch_shaders.py then uses a plain bilinear upsample for every pixel when P3_NO_JITTER=1). Best combined with NATIVE RES.
-Site check: the instruction word at 0x3a4e88 must be the expected fmadd and the neighbouring words must match, otherwise nothing is changed
+Site check: the instruction word at 0x3a6f58 must be the expected fmadd and the neighbouring words must match, otherwise nothing is changed
 (v3.0.3 has other addresses: skipped). Env: P3_NO_JITTER (default 0 = off, 1 = on).
 """
 import os, struct, sys, zipfile
 
 LIB = 'lib/arm64-v8a/libpayback3.so'
-SITE = 0x3a4e88                  # file offset == vaddr (first LOAD segment maps offset 0 to vaddr 0)
-CHECK = {0x3a4e84: 0x1e286800, SITE: 0x1f020401}
+SITE = 0x3a6f58                  # file offset == vaddr (first LOAD segment maps offset 0 to vaddr 0)
+CHECK = {0x3a6f54: 0x1e286800, SITE: 0x1f020401}
 NEW = 0x2f00e401                 # movi d1, #0
 
 

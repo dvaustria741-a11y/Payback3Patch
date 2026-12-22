@@ -6,9 +6,9 @@ The indirect-light targets (the path tracing / GI pass and the targets sized wit
 i.e. a quarter of the screen's pixels at the stock taa scale: that noisy low-res image is temporally accumulated and upsampled, which is why
 turning Path Tracing / Fog On makes the picture softer. The constant 0.5 is an `fmov s?, #0.5` in each of the three places that compute it
 (they must stay equal, the game asserts that the g_dynRes tiers match):
-    0x17305c  fmov s0, #0.5   render-target creation (indirect targets, via s8 = taa_scale * 0.5)
-    0x177520  fmov s1, #0.5   g_dynRes[QUARTER] size asserts
-    0x189c80  fmov s4, #0.5   g_dynRes tier table
+    0x173ad0  fmov s0, #0.5   render-target creation (indirect targets, via s8 = taa_scale * 0.5)
+    0x177f94  fmov s1, #0.5   g_dynRes[QUARTER] size asserts
+    0x18a7a0  fmov s4, #0.5   g_dynRes tier table
 This patch turns all three into `fmov ..., #1.0` (word + 0x20000), so the indirect targets are as large as the scene targets
 (4x the indirect pixels: expect a big FPS cost with Path Tracing On). The fixed-size 0.25 targets (id 0x7a) are not touched.
 Site check: the three words must be the exact stock `fmov #0.5` instructions, otherwise nothing is changed (v3.0.3: skipped).
@@ -17,7 +17,7 @@ Env: P3_INDIRECT_FULL (default 0 = off, 1 = on).
 import os, struct, sys, zipfile
 
 LIB = 'lib/arm64-v8a/libpayback3.so'
-SITES = {0x17305c: 0x1e2c1000, 0x177520: 0x1e2c1001, 0x189c80: 0x1e2c1004}     # fmov s0/s1/s4, #0.5   (file offset == vaddr)
+SITES = {0x173ad0: 0x1e2c1000, 0x177f94: 0x1e2c1001, 0x18a7a0: 0x1e2c1004}     # fmov s0/s1/s4, #0.5   (file offset == vaddr)
 DELTA = 0x20000                                                                  # imm8 0x60 (0.5) -> 0x70 (1.0)
 
 

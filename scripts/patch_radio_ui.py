@@ -3,11 +3,11 @@
 
 Same approach as the AdarshMPro mod: tap the game's own radio button in the vehicle HUD and the panel opens.
   * Appends tools/radio_ui/radio_ui.c (committed build: assets/radio_ui.bin) to the menu cave (phdr #8, R+X PT_LOAD at CAVE).
-  * 0x2135c8  `bl 0x20bf7c` (vehicle HUD draw, x0 = vehicle) -> radio_ui_hook: runs the original, then draws the panel with the
+  * 0x215230  `bl 0x20dbc4` (vehicle HUD draw, x0 = vehicle) -> radio_ui_hook: runs the original, then draws the panel with the
               game's own filled-rect / text functions (no atlas sprites).
-  * 0x20b140  `bl 0x1c3580` (radio button tap: next station) -> radio_ui_tap: toggles the panel, station unchanged. The panel has
-              its own STATION button that calls 0x1c3580.
-  * 0x327e2c  `bl 0x325d54` (frame loop) -> radio_ui_tick: frame counter, closes the panel after leaving the vehicle.
+  * 0x20cd88  `bl 0x1c4df0` (radio button tap: next station) -> radio_ui_tap: toggles the panel, station unchanged. The panel has
+              its own STATION button that calls 0x1c4df0.
+  * 0x329ea4  `bl 0x327dcc` (frame loop) -> radio_ui_tick: frame counter, closes the panel after leaving the vehicle.
   * Panel state lives in the zero page patch_menu.py added after .bss (BSS_OLD_END + 0x500). Song pick route is the same as
     patch_radio.py (station track = chosen song, elapsed = 0, stop stream). P3_RADIO_SWAPV=1 / P3_RADIO_SWAPT=1 swap colour byte order.
 Env: P3_RADIO_UI (default 1, 0 = off).
@@ -21,10 +21,10 @@ from patch_menu import bl_, w, put
 LIB = M.LIB
 PHDR_NOTE = M.PHDR_NOTE
 PHDR_LOAD3 = 0x40 + 3 * 0x38
-CAVE, BSS_OLD_END = 0x5380000, 0x537bed8
-SITE_HUD, FN_HUD = 0x2135c8, 0x20bf7c
-SITE_TAP, FN_TAP = 0x20b140, 0x1c3580
-SITE_TICK, FN_TICK = 0x327e2c, 0x325d54
+CAVE, BSS_OLD_END = 0x5380000, 0x537de58
+SITE_HUD, FN_HUD = 0x215230, 0x20dbc4
+SITE_TAP, FN_TAP = 0x20cd88, 0x1c4df0
+SITE_TICK, FN_TICK = 0x329ea4, 0x327dcc
 ST_OFF, ST_SIZE = 0x500, 0x40                 # inside patch_menu's zero page (patch_radio uses +0x400..+0x410)
 CAVE_LIMIT = 0x3000 + 0x2000 + 0x4000
 
@@ -36,7 +36,7 @@ def load_blob():
     return bytearray(blob), meta
 
 
-GUARDS = {0x2504a0: 0xF0001C48, 0x22d6bc: 0x6DB63BEF, 0x22cf0c: 0xFC1A0FE8, 0x1baf44: 0xA9BE7BFD, 0x1c91e0: 0xA9BD7BFD,
+GUARDS = {0x252138: 0xF0001C48, 0x22f308: 0x6DB63BEF, 0x22eb58: 0xFC1A0FE8, 0x1bc7b4: 0xA9BE7BFD, 0x1caa50: 0xA9BD7BFD,
           FN_TAP: 0x528000A8, FN_HUD: 0x6DB63BEF, FN_TICK: 0x6DB733ED}
 SITES = ((SITE_HUD, FN_HUD), (SITE_TAP, FN_TAP), (SITE_TICK, FN_TICK))
 

@@ -5,16 +5,16 @@ Uses the same Options > Graphics > FPS BOOST On/Off value as patch_licm.py (read
 a change in the menu applies after a restart like the shader part). Off = the game code runs exactly as before.
 
 What the game does (libpayback3.so v3.0.4, read from the code):
-  * fog function 0x3c3630 (called once per frame from 0x3c3988): handles two one-off events first (flag 0x448f259 -> pipeline 0x60 clear,
-    flag 0x448f272 -> history/reset passes), then at 0x3c36b8 runs FogScatter (pipeline 0x5e, 24x12x16 groups) when [0x427e168]==0,
-    then FogIntegrate (pipeline 0x5f), then flips the ping-pong index [0x448f3f4] (1 - x). Barrier calls there are the 0x16f80c stub (a bare ret).
+  * fog function 0x3c5700 (called once per frame from 0x3c5a58): handles two one-off events first (flag 0x4491239 -> pipeline 0x60 clear,
+    flag 0x4491252 -> history/reset passes), then at 0x3c5788 runs FogScatter (pipeline 0x5e, 24x12x16 groups) when [0x4280148]==0,
+    then FogIntegrate (pipeline 0x5f), then flips the ping-pong index [0x44913d4] (1 - x). Barrier calls there are the 0x170260 stub (a bare ret).
   * the ping-pong index is the only state the passes change, and it is changed after the dispatches.
 What this patch does:
-  * site D (0x3c36b8, the instruction that loads [0x427e168]): on every 2nd frame jumps to the function epilogue (0x3c3724), skipping
+  * site D (0x3c5788, the instruction that loads [0x4280148]): on every 2nd frame jumps to the function epilogue (0x3c57f4), skipping
     bind + dispatch + flip of both passes. Nothing else is touched, so the volume and the ping-pong index stay exactly as the last run left them
     (the volume read by the rest of the frame is the previous result).
-  * site E (0x3c3794, the instruction that clears flag 0x448f259 after the pipeline 0x60 pass): also sets a "force run" word, so the frame
-    right after a fog (re)initialisation is never skipped. Frames that take the 0x448f272 event path never reach site D, so they always run.
+  * site E (0x3c5864, the instruction that clears flag 0x4491239 after the pipeline 0x60 pass): also sets a "force run" word, so the frame
+    right after a fog (re)initialisation is never skipped. Frames that take the 0x4491252 event path never reach site D, so they always run.
 Verified at build time: original instruction words at both sites and at the three jump targets; menu cave present and LICM code present.
 Env: P3_LICM=0 disables (same switch as the shader part).
 """
@@ -25,15 +25,15 @@ import patch_menu as M
 LIB = M.LIB
 CAVE, SEG_ALIGN, CAVE_END_MAX = 0x5380000, 0x4000, 0x9000 + 0x400000
 PHDR_NOTE, PHDR_LOAD3 = M.PHDR_NOTE, 0x40 + 3 * 0x38
-BSS = 0x537bed8                      # == CFG304['BSS_OLD_END']
+BSS = 0x537de58                      # == CFG304['BSS_OLD_END']
 NROWS = 19
 VAL_LICM = 0x10 + 2 * NROWS * 24 + 4   # FPS BOOST row value (0 / 1), same word patch_licm / the row use
 LATCH, FORCE, TOGF = 0x3a8, 0x3ac, 0x3b0     # new words in the zero page: latched value (0 = unset, 1 = Off, 2 = On), force-run, toggle
-SITE_D, ORIG_D = 0x3c36b8, 0xB9416AA8    # ldr w8,[x21,#0x168]
-SITE_E, ORIG_E = 0x3c3794, 0x390966DF    # strb wzr,[x22,#0x259]
-BACK_D, ORIG_BACK_D = 0x3c36bc, 0x90020675   # adrp x21,#0x448f000
-BACK_E, ORIG_BACK_E = 0x3c3798, 0x90020668   # adrp x8,#0x448f000
-EPILOGUE, ORIG_EPI = 0x3c3724, 0xF9401688    # ldr x8,[x20,#0x28]  (stack-protector check, then restores and returns)
+SITE_D, ORIG_D = 0x3c5788, 0xB9414AA8    # ldr w8,[x21,#0x148]
+SITE_E, ORIG_E = 0x3c5864, 0x3908E6DF    # strb wzr,[x22,#0x239]
+BACK_D, ORIG_BACK_D = 0x3c578c, 0x90020675   # adrp x21,#0x4491000
+BACK_E, ORIG_BACK_E = 0x3c5868, 0x90020668   # adrp x8,#0x4491000
+EPILOGUE, ORIG_EPI = 0x3c57f4, 0xF9401688    # ldr x8,[x20,#0x28]  (stack-protector check, then restores and returns)
 EQ, NE = 0, 1
 
 

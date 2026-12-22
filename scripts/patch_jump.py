@@ -2,8 +2,8 @@
 """Patch libpayback3.so (arm64): jump while walking/running plays its own clip, standing jump keeps the stock clip 29.
 
 Stock: the per-character jump event stores a "standing still" flag at entry+0x10 (fmov s1,#0.25 ; fcmp s0,s1 ; cset w8,lt ;
-strb w8,[x21,#0x10]); the anim builder (0x362a64) returns false when it is 0, so a jump while moving kept the run cycle.
-The caller (0x126be8) hard-codes clip 29 (mov w10,#0x1d at 0x126c5c).
+strb w8,[x21,#0x10]); the anim builder (0x364adc) returns false when it is 0, so a jump while moving kept the run cycle.
+The caller (0x127314) hard-codes clip 29 (mov w10,#0x1d at 0x127388).
 Now (v3.0.4 sites, every word checked before writing):
   builder gate -> nop: the builder no longer returns false for a moving jump (the stock flag byte at event+0x10 is left alone)
   builder    -> cave B: returns the clip id (29 standing, RUN_CLIP moving) instead of 1; x8 kept alive by moving a scratch to w3
@@ -28,12 +28,13 @@ SIG = struct.pack('<4I', FMOV_S1_025, FCMP_S0_S1, CSET_W8_LT, STRB_W8_X21_10)
 RUN_CLIP = int(os.environ.get('P3_RUN_JUMP_CLIP', '10'))
 SNAP = os.environ.get('P3_JUMP_SNAP', '1') != '0'
 
-STORE = 0x362f9c
-CAVE_B = 0x551fc4   # 15 words, runs to the end of the segment padding (0x552000)
-BUILDER_CBZ = 0x362aa0   # cbz w9,<return false>: the 'standing still' byte (event+0x10) gate; nop'd so moving jumps get a layer too
-BUILDER = {0x362b2c: (0x529A5208, 0x529A5203), 0x362b30: (0x72A81468, 0x72A81463), 0x362b3c: (0x1E270104, 0x1E270064)}
-RET1 = 0x362b5c
-CALLER = 0x126c5c
+STORE = 0x365014
+CAVE_B = None        # 15 words appended to the patch_menu cave (3.0.5 has no 60-byte padding run), so this runs after patch_menu.py
+MENU_CAVE, PHDR_NOTE = 0x5380000, 0x40 + 8 * 0x38
+BUILDER_CBZ = 0x364b18   # cbz w9,<return false>: the 'standing still' byte (event+0x10) gate; nop'd so moving jumps get a layer too
+BUILDER = {0x364ba4: (0x529A5208, 0x529A5203), 0x364ba8: (0x72A81468, 0x72A81463), 0x364bb4: (0x1E270104, 0x1E270064)}
+RET1 = 0x364bd4
+CALLER = 0x127388
 CBZ_W9 = 0x340006A9; NOP = 0xD503201F
 PHASE_FBITS = int(os.environ.get('P3_JUMP_TICKS_LOG2', '7'))   # moving jump plays over 2**N ticks from takeoff, default 128. The game tick runs ~120/s (measured from recordings), so ~1.07s
 
@@ -56,12 +57,16 @@ def w(d, a):
 
 
 def patch_so(data):
+    global CAVE_B
     d = bytearray(data)
+    nt = struct.unpack_from('<IIQQQQQQ', d, PHDR_NOTE)
+    have_cave = nt[0] == 1 and nt[1] == 5 and nt[3] == MENU_CAVE and nt[2] + nt[5] == len(d)
+    if have_cave: CAVE_B = MENU_CAVE + nt[5]
     site = find_site(d)
     assert w(d, site) == CSET_W8_LT
-    full = (site == 0x362f9c and w(d, RET1) == 0x52800020 and w(d, CALLER) == 0x528003AA and w(d, BUILDER_CBZ) == CBZ_W9
+    full = (have_cave and site == 0x365014 and w(d, RET1) == 0x52800020 and w(d, CALLER) == 0x528003AA and w(d, BUILDER_CBZ) == CBZ_W9
             and all(w(d, a) == o for a, (o, n) in BUILDER.items())
-            and all(w(d, a) == 0 for a in range(CAVE_B, CAVE_B + 60, 4)))
+            )
     if not full:
         struct.pack_into('<I', d, site, MOV_W8_1)
         print('patch_jump: site 0x%x cset w8,lt -> mov w8,#1 (stock jump clip while moving; hook sites not matched)' % site)
@@ -85,7 +90,9 @@ def patch_so(data):
              0x1E2E1000,                      # 12 fmov s0,#1.0      airborne: weight 1.0
              0x1E201002,                      # 13 fmov s2,#2.0
              b(CAVE_B + 56, RET1 + 4)]        # 14 end
-    for i, v in enumerate(caveB): struct.pack_into('<I', d, CAVE_B + 4 * i, v)
+    n = nt[5] + 64                                    # 15 words + 1 pad: the cave stays 16-byte aligned for patch_knife
+    d += struct.pack('<16I', *caveB, NOP)
+    struct.pack_into('<QQ', d, PHDR_NOTE + 32, n, n)
     struct.pack_into('<I', d, BUILDER_CBZ, NOP)
     for a, (o, n) in BUILDER.items(): struct.pack_into('<I', d, a, n)
     struct.pack_into('<I', d, RET1, b(RET1, CAVE_B))

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Patch libpayback3.so (arm64, v3.0.4): knife (held-weapon state [char+0x604] == 0) animation.
 
-Read from the real lib (anim builder 0x124a90). The knife uses one arm-layer clip (50); its phase is clamp(1 + timer/100, 0, 1) with the
+Read from the real lib (anim builder 0x1251bc). The knife uses one arm-layer clip (50); its phase is clamp(1 + timer/100, 0, 1) with the
 attack timer [char+0x678] counting up from negative to 0.
   * Hold: the arm layer is OFF unless an attack is running, so the arms are the stock ones (like with the pistol).
   * Attack: layer weight fades in/out over 12 timer units; clip 50 holds 4 attacks of 30 frames (tools/anim/make_attacks.py).
@@ -19,15 +19,15 @@ from patch_menu import Asm, ldr_w, b_, w, put
 LIB = M.LIB
 PHDR_NOTE = M.PHDR_NOTE
 CAVE = 0x5380000
-TABLE = 0x537BED8 + 0x600          # patch_menu BSS_OLD_END (v3.0.4) + 0x600
-PSITE, PSITE_WORD = 0x1261E0, 0x1400001A   # b 0x126248   (knife block, s0 = raw phase)
-PBACK = 0x126254                  # past the stock clamp
-SITE = 0x12642C                   # str s12, [sp, #0x1b0]   (single-clip layer: channel weight = ramp)
-BACK = 0x126430                   # b 0x1264a4              (next instruction of the stock code)
+TABLE = 0x537de58 + 0x600          # patch_menu BSS_OLD_END (v3.0.4) + 0x600
+PSITE, PSITE_WORD = 0x12690c, 0x1400001A   # b 0x126974   (knife block, s0 = raw phase)
+PBACK = 0x126980                  # past the stock clamp
+SITE = 0x126b58                   # str s12, [sp, #0x1b0]   (single-clip layer: channel weight = ramp)
+BACK = 0x126b5c                   # b 0x126bd0              (next instruction of the stock code)
 SITE_WORD, BACK_WORD = 0xBD01B3EC, 0x1400001D
-CHECKS = {0x125FEC: 0x34000EA8,   # cbz w8, 0x1261c0        (state 0 -> knife block)
-          0x1261D8: 0x52800648,   # mov w8, #0x32           (the knife block's clip)
-          0x126428: 0x54000061,   # b.ne 0x126434           (pair path; w21 == 0x3b means single clip)
+CHECKS = {0x126718: 0x34000EA8,   # cbz w8, 0x1268ec        (state 0 -> knife block)
+          0x126904: 0x52800648,   # mov w8, #0x32           (the knife block's clip)
+          0x126b54: 0x54000061,   # b.ne 0x126b60           (pair path; w21 == 0x3b means single clip)
           SITE: SITE_WORD, BACK: BACK_WORD,
           PSITE: PSITE_WORD}
 STATE = 0x604

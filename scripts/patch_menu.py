@@ -6,12 +6,12 @@ New row (a type-35 cycler like the existing ones):  REMOVE GRAIN  (Off / On).
   * The Graphics page node (RELR pointer at 0x5c3090) is re-pointed to a copy of its row table built at
     startup in an extended .bss area (old 13 rows + the new row + the end row), so the original table is untouched. It lives right after .bss (p_memsz extended by one zero page, so reads past the end row are safe).
   * The row value is a u32 index in .bss; it is saved to / loaded from P3Patch.ini (the game's own file API,
-    same folder as Payback.ini). Saved whenever the game saves Payback.ini (entry hook of fn 0x37c908).
+    same folder as Payback.ini). Saved whenever the game saves Payback.ini (entry hook of fn 0x37e980).
   * Effect: patch_shaders.py leaves one sentinel float constant S in every shader that makes per-frame noise (motion-blur
     dither, shadow noise, indirect-light noise); a hook in front of both vkCreateShaderModule calls replaces it in the
     loaded SPIR-V with 1.0 (Off, stock noise) or 0.0 (On, all of that noise removed). Applies after a restart
     (shader modules are made at launch).
-  * Row/value labels use phrase ids 0x2000.. served by a hook on the phrase lookup (0x2fc988); supersedes
+  * Row/value labels use phrase ids 0x2000.. served by a hook on the phrase lookup (0x2feb28); supersedes
     the small "120" hook from patch_fps.py (the "120" string is in the new table too).
 All code goes in a new R+X PT_LOAD (the unused PT_NOTE header re-used, bytes appended to the file). Sites verified for v3.0.3 (versionCode 20) and v3.0.4 (versionCode 22).
 SHARP IMAGE row (third new row, after RENDER DISTANCE): a type-35 Off / On cycler (same labels as REMOVE GRAIN). Its value (0 / 1) is kept in the third byte of the grain word of P3Patch.ini. The shader hook also replaces a second sentinel float (SENT_SHARP, written by patch_shaders.py into the Tonemap shaders) with the sharpen strength: 0.0 = Off (shaders behave exactly as before), 2.0 = On.
@@ -23,7 +23,7 @@ FPS BOOST row (fourth new row, after SHARP IMAGE, v3.0.4 only): a type-35 Off / 
   module up by (codeSize, FNV-1a hash of its words) in a table appended to this cave by patch_licm.py, mallocs a copy of the replacement, memcpys it in and
   points pCreateInfo->pCode / codeSize at the copy before the sentinel replacement loop runs. Applies after a restart. The table pointer slot is the first
   8 bytes of the cave (0 = no table, nothing is swapped); P3_LICM=0 removes the row and the swap code.
-NO JITTER is linked to REMOVE GRAIN (v3.0.4): the game moves the camera by a sub-pixel jitter every frame; its amplitude is computed by one instruction (fmadd s1,s0,s2,s1 at 0x3a4e88).
+NO JITTER is linked to REMOVE GRAIN (v3.0.4): the game moves the camera by a sub-pixel jitter every frame; its amplitude is computed by one instruction (fmadd s1,s0,s2,s1 at 0x3a6f58).
   That instruction jumps to a hook in the cave (h_jit) which keeps the stock amplitude when REMOVE GRAIN is Off and forces it to 0 when On. The shader hook copies the grain index into a latch word
   (VAL_JIT) every time it runs, so the jitter follows the value the shaders were built with (the shaders only change after a restart, the latch makes the jitter agree with them). With the jitter 0 the
   TAA_frag_Opt shader must not use its jitter gate, patch_shaders.py blends to a plain bilinear upsample with the same sentinel S. P3_JITTER_LINK=0 disables this; P3_NO_JITTER=1 (old build-time switch,
@@ -62,18 +62,18 @@ OLD_TERM2 = 0x5c3928
 NODE_PTR2_FILEOFF = 0x5c3a80 + DATA_DELTA
 BSS_TABLE2 = BSS_TABLE + NROWS * 24
 FPS_OFF = 0x10 + 2 * NROWS * 24                              # saved Target FPS value (u32) after both tables
-FPS_LOAD_CALL = 0x37cd54         # bl 0x180638 (fps value -> list index) in the Payback.ini loader
-FPS_FN = 0x180638
-FPS_IDX = 0x4271080              # Target FPS list index (row value pointer)
-FPS_GET = 0x1805dc               # list index -> fps value
-LOOKUP = 0x2fc988
-SAVE_FN = 0x37c908
-SHADER_CALLS = (0x165b0c, 0x1665bc)
-PLT_CREATE_SHADER = 0x5b2d40
-F_OPEN, F_READ, F_WRITE, F_CLOSE = 0x114de8, 0x115110, 0x11793c, 0x115138
+FPS_LOAD_CALL = 0x37edcc         # bl 0x181090 (fps value -> list index) in the Payback.ini loader
+FPS_FN = 0x181090
+FPS_IDX = 0x4273080              # Target FPS list index (row value pointer)
+FPS_GET = 0x181034               # list index -> fps value
+LOOKUP = 0x2feb28
+SAVE_FN = 0x37e980
+SHADER_CALLS = (0x166224, 0x166cd8)
+PLT_CREATE_SHADER = 0x5b4b80
+F_OPEN, F_READ, F_WRITE, F_CLOSE = 0x115368, 0x115690, 0x11805c, 0x1156b8
 
 SENT_GRAIN = 0x7F8AB001          # NaN-pattern sentinel float written by patch_shaders.py (P3_RUNTIME=1)
-CTOR0_ORIG = 0x5adcd4             # first init_array entry (RELR slot at 0x5c92d0)
+CTOR0_ORIG = 0x5afb14             # first init_array entry (RELR slot at 0x5c92d0)
 CTOR0_FILEOFF = 0x5c92d0 + (0x5b7650 - 0x5bb650)
 MAGIC = 0x50335032               # "P3P2" (layout: magic, grain, fps = 12 bytes; the old 20-byte P3P1 file is ignored once)
 
@@ -340,7 +340,7 @@ def build():
 
     if HAS_LICM:
         # ======================= SHADOWS Off =======================
-        # loader (0x37dd04 "str w8,[x21,#0x1dc]"): the game clamps the saved Shadows value to 1..3; P3Patch.ini bit says Off -> 4
+        # loader (0x37fd7c "str w8,[x21,#0x1dc]"): the game clamps the saved Shadows value to 1..3; P3Patch.ini bit says Off -> 4
         a.label('h_shload')
         a.w(stp_pre(29, 30, 31, -0x60)); a.w(MOV_FP)
         a.w(stp_off(0, 1, 31, 0x10)); a.w(stp_off(2, 3, 31, 0x20)); a.w(stp_off(4, 5, 31, 0x30)); a.w(stp_off(6, 7, 31, 0x40)); a.w(stp_off(8, 9, 31, 0x50))
@@ -349,7 +349,7 @@ def build():
         a.w(ldp_post(29, 30, 31, 0x60))
         a.addr(16, BSS); a.w(ldr_w(16, 16, VAL_SHON)); a.cbz_w(16, 'hl_keep'); a.w(movz_w(8, 4))
         a.label('hl_keep'); a.w(str_w(8, 21, 0x1DC)); a.b(LOAD + 4)
-        # apply function (0x180bac / 0x180bb0): the flag==0 path clamps the value to <= 1; keep 4 (Off)
+        # apply function (0x181794 / 0x181798): the flag==0 path clamps the value to <= 1; keep 4 (Off)
         a.label('h_shclamp')
         a.w(cmp_w_i(8, 4)); a.bcond(0, 'hc_end')
         a.w(CLAMP_W0); a.w(CLAMP_W1)
@@ -534,18 +534,18 @@ def put(d, a, v): struct.pack_into('<I', d, a, v & 0xFFFFFFFF)
 
 # Per-version sites: 3.0.3 (versionCode 20) is what the constants above hold; 3.0.4 (versionCode 22) below.
 CFG304 = dict(
-    CAVE=0x5380000, BSS_OLD_END=0x537bed8, MEMSZ_OLD=0x4da86d8,
-    OLD_TABLE=0x5c4160, OLD_TERM=0x5c4298, OLD_TABLE2=0x5c4b50, OLD_TERM2=0x5c4c88,
-    NODE_PTR_VADDR=0x5c43f0, NODE_PTR2_VADDR=0x5c4de0, BACKLINK=0x5c43b8,
-    LOOKUP=0x2fdbc4, SAVE_FN=0x37d8e0,
-    SHADER_CALLS=(0x165f24, 0x1669d4), PLT_CREATE_SHADER=0x5b40a0,
-    F_OPEN=0x1150e8, F_READ=0x115410, F_WRITE=0x117c3c, F_CLOSE=0x115438,
-    CTOR0_SLOT=0x5ca630,
-    FPS_LOAD_CALL=0x37dd2c, FPS_FN=0x180918, FPS_IDX=0x42720e0, FPS_GET=0x1808bc,
-    PROJ_FN=0x17c2c0, OBJ_FN=0x1534d0, CAM=0x427e098, JIT_SITE=0x3a4e88,
-    SHADOW=dict(VAR=0x42720dc, ROW_P1=0xb0, LOAD=0x37dd04, LOAD_WORD=0xB901DEA8, CLAMP=0x180bac, CLAMP_W0=0x7100051F, CLAMP_W1=0x1A9FB508, ADD=0x154c80, ADD_WORD=0xD101C3FF),
-    LICM=dict(PLT_MALLOC=0x5b3910, PLT_MEMCPY=0x5b37f0, LOADER=0x165c7c, LOADER_WORD0=0xA9BA7BFD,
-              SITES=((0x165ea8, 0x5b3910), (0x165ed4, 0x5b3910), (0x165ee4, 0x5b37f0))),   # shader loader: malloc(size+1), memcpy(dst, src, size)
+    CAVE=0x5380000, BSS_OLD_END=0x537de58, MEMSZ_OLD=0x4da8858,
+    OLD_TABLE=0x5c5fe8, OLD_TERM=0x5c6120, OLD_TABLE2=0x5c69d8, OLD_TERM2=0x5c6b10,
+    NODE_PTR_VADDR=0x5c6278, NODE_PTR2_VADDR=0x5c6c68, BACKLINK=0x5c6240,
+    LOOKUP=0x2ffd64, SAVE_FN=0x37f958,
+    SHADER_CALLS=(0x16663c, 0x1670f4), PLT_CREATE_SHADER=0x5b5ee0,
+    F_OPEN=0x115668, F_READ=0x115990, F_WRITE=0x11835c, F_CLOSE=0x1159b8,
+    CTOR0_SLOT=0x5cc4c0,
+    FPS_LOAD_CALL=0x37fda4, FPS_FN=0x181370, FPS_IDX=0x42740a0, FPS_GET=0x181314,
+    PROJ_FN=0x17cd30, OBJ_FN=0x153bfc, CAM=0x4280078, JIT_SITE=0x3a6f58,
+    SHADOW=dict(VAR=0x427409c, ROW_P1=0xb0, LOAD=0x37fd7c, LOAD_WORD=0xB901DEA8, CLAMP=0x181794, CLAMP_W0=0x7100051F, CLAMP_W1=0x1A9FB508, ADD=0x1553ac, ADD_WORD=0xD101C3FF),
+    LICM=dict(PLT_MALLOC=0x5b5740, PLT_MEMCPY=0x5b5620, LOADER=0x166394, LOADER_WORD0=0xA9BA7BFD,
+              SITES=((0x1665c0, 0x5b5740), (0x1665ec, 0x5b5740), (0x1665fc, 0x5b5620))),   # shader loader: malloc(size+1), memcpy(dst, src, size)
 )
 CFG303 = dict(
     CAVE=CAVE, BSS_OLD_END=BSS_OLD_END, MEMSZ_OLD=0x4da8a58,
@@ -556,7 +556,7 @@ CFG303 = dict(
     F_OPEN=F_OPEN, F_READ=F_READ, F_WRITE=F_WRITE, F_CLOSE=F_CLOSE,
     CTOR0_SLOT=0x5c92d0,
     FPS_LOAD_CALL=FPS_LOAD_CALL, FPS_FN=FPS_FN, FPS_IDX=FPS_IDX, FPS_GET=FPS_GET,
-    PROJ_FN=0x17bd28, OBJ_FN=None, CAM=None, LICM=None, JIT_SITE=None, SHADOW=None,
+    PROJ_FN=0x17c798, OBJ_FN=None, CAM=None, LICM=None, JIT_SITE=None, SHADOW=None,
 )
 
 

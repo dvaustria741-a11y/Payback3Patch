@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """Patch libpayback3.so (arm64) inside split_config.arm64_v8a.apk: add a 120 FPS option to Target FPS.
 
-The game builds its Target FPS list once at startup (fn 0x179824): [60, 40 if display is a multiple of 40, 30].
-The menu labels come from MENUDATA_InitFrameRates (0x3270a8): one unrolled block per entry that only knows 30/40/60
+The game builds its Target FPS list once at startup (fn 0x17a294): [60, 40 if display is a multiple of 40, 30].
+The menu labels come from MENUDATA_InitFrameRates (0x329120): one unrolled block per entry that only knows 30/40/60
 and asserts on any other value. We:
   1. rebuild the list in place as [120 if the display runs ~120 Hz, 60, 40 if supported, 30]. The support test
-     reuses the game's own check (0x10c52c) with 60: true only when the display refresh rate is an integer
+     reuses the game's own check (0x10caac) with 60: true only when the display refresh rate is an integer
      multiple >= 2x of 60 (i.e. ~120 Hz), so 120 is never offered on a panel that cannot show it.
   2. make every label block accept 120 and map it to a private phrase id (0x2000).
-  3. hook the phrase lookup (0x2fc988) so id 0x2000 returns the literal "120" (no Phrases_*.dat rewrite).
-Code caves: 5 zero words after a `ret` at 0x550cac (hook) and 3 zero words at 0x5ae044 (`adr x0` + `ret` + the "120" string).
+  3. hook the phrase lookup (0x2feb28) so id 0x2000 returns the literal "120" (no Phrases_*.dat rewrite).
+Code caves: 5 zero words after a `ret` at 0x552b10 (hook) and 3 zero words at 0x5afe84 (`adr x0` + `ret` + the "120" string).
 Sites verified for Payback 3 v3.0.3 (versionCode 20) and v3.0.4 (versionCode 22). Env: P3_FPS120 (default 1, 0 = off).
 """
 import os, struct, sys, zipfile
@@ -18,10 +18,10 @@ LIB = 'lib/arm64-v8a/libpayback3.so'
 
 # Per-version sites. 3.0.3 = versionCode 20, 3.0.4 = versionCode 22 (same code, shifted; found by masked-signature search).
 CFGS = [
-    dict(INIT_LO=0x179850, CHECK_FN=0x10c52c, LOOKUP=0x2fc988, CAVE_HOOK=0x550cac, CAVE_STR=0x5ae044,
-         BLOCK_FIRST=0x3270f0, ARR_OFF=0x400, G_PAGE=0x2593000, G_LOW=0x788),
-    dict(INIT_LO=0x179de8, CHECK_FN=0x10c82c, LOOKUP=0x2fdbc4, CAVE_HOOK=0x553364, CAVE_STR=0x5af384,
-         BLOCK_FIRST=0x32832c, ARR_OFF=0x408, G_PAGE=0x2594000, G_LOW=0x988),
+    dict(INIT_LO=0x17a2c0, CHECK_FN=0x10caac, LOOKUP=0x2feb28, CAVE_HOOK=0x552b10, CAVE_STR=0x5afe84,
+         BLOCK_FIRST=0x329168, ARR_OFF=0x400, G_PAGE=0x2593000, G_LOW=0x788),
+    dict(INIT_LO=0x17a858, CHECK_FN=0x10cdac, LOOKUP=0x2ffd64, CAVE_HOOK=0x5551a4, CAVE_STR=0x5b11c4,
+         BLOCK_FIRST=0x32a3a4, ARR_OFF=0x408, G_PAGE=0x2596000, G_LOW=0x888),
 ]
 LABEL_ID = 0x2000
 NOP = 0xD503201F
