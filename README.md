@@ -146,3 +146,6 @@ Verified here: spirv-val, Unicorn emulation of the real patched bytes. Not verif
 
 ## Custom HUD images
 PNGs listed in `assets/hud/hud.json` are drawn on the HUD, on foot and/or in vehicle, in their own flat colours. A test badge (red, green, blue dots) is enabled under the camera button. Guide: `docs/CUSTOM_HUD.md`. Verified by emulation and patch run only; not tested on a device.
+
+## Scope button icon
+The Scope button now uses its own crosshair (`assets/glyphs/scope_135.png`, white + alpha) instead of the stock Shoot crosshair; `scripts/patch_glyphs.py` writes it into `FE.amct`. The Shoot button is unchanged. Patch run checked; not tested on a device.

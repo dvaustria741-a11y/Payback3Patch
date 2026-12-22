@@ -22,7 +22,7 @@ Remove the test badge by deleting its entry (`"images": []` turns the feature of
 - Glyph draw `0x24f004(id, abgr, x, y)`; loaded glyph table `0x2f99e44`, 28 bytes each: yoff, u0, v0, u1, v1, w, h.
 - Hooks chain onto the pause-button draws `0x201210` / `0x2011e4` (after `patch_camera_btn.py`, which keeps the in-vehicle flag `0x537e3d8`).
 - UVs are derived from the pause glyph `0x1a2`, whose entry is borrowed for each draw and restored.
-- Free atlas area: x 0, y 1690, 1329 x 358 (all layers must fit; `patch_radio_atlas.py`, not in the build, uses the same area).
+- Free atlas area: x 0, y 1690, 1187 x 358 (all layers must fit; the Scope icon sits right of it at 1190,1692, see `patch_glyphs.py`; `patch_radio_atlas.py`, not in the build, uses the same area).
 - `tools/hud/hud.c` changed? Run `python3 tools/hud/build.py` and commit `assets/hud_images.*`.
 
 ## Not supported

@@ -1,18 +1,7 @@
 #!/usr/bin/env python3
-"""Adds a Scope glyph (id 0x2a2) to the UI glyph table Data/Additional/FE.dat inside base.apk. The atlas FE.amct is NOT changed:
-the new glyph points at the stock Shoot crosshair circle (atlas pixels x 1461..1595, y 23..157, 135 x 135), so the Shoot button keeps
-its stock icon and the Scope button reuses it.
-
-FE.dat layout (read from the real loader at 0x247a74 in libpayback3.so v3.0.4): 0x313 entries; each is u16 w, u16 h, then
-  w == 0xffff        -> alias of glyph h (4 bytes in total)
-  w >= 1 and h >= 1  -> s8 offset, u16 x (atlas column), u16 y (atlas row) (9 bytes in total, top-left atlas pixel; checked by cropping
-                        the stock HUD glyphs out of FE.amct with this order: the first version of this patch had x and y the wrong way round
-                        and the Scope button showed a white wedge)
-  otherwise          -> empty glyph (4 bytes in total)
-Glyph 0x2a2 is an empty entry in the stock file and no code references that id (no mov/cmp/add/sub immediate in libpayback3.so, checked),
-so it is turned into a 135 x 135 rect entry. The extra bytes after the 0x313 entries are kept as they are.
-The stock Shoot rect is checked against the atlas pixels before FE.dat is written. P3_GLYPHS=0 disables. Not tested in game.
-"""
+"""Scope button icon: puts assets/glyphs/scope_135.png (white + alpha) in an empty area of the UI atlas FE.amct and adds
+glyph 0x2a2 (empty in the stock FE.dat) pointing at it. The stock Shoot icon is not touched. P3_GLYPHS=0 disables.
+FE.dat layout (loader 0x247a74, v3.0.4): 0x313 entries of u16 w, u16 h; w == 0xffff is an alias; w,h >= 1 adds s8 offset, u16 x, u16 y."""
 import os, shutil, struct, subprocess, sys, tempfile, zipfile
 try:
     import numpy, PIL
@@ -30,7 +19,8 @@ import amct
 
 ATLAS = 'assets/Data/Additional/FE.amct'
 DAT = 'assets/Data/Additional/FE.dat'
-SHOOT = (1461, 23, 135, 135)     # x, y, w, h in atlas pixels (stock Shoot crosshair circle)
+SCOPE = (1190, 1692, 135, 135)  # x, y, w, h: empty atlas area right of the custom HUD images
+PNG = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets', 'glyphs', 'scope_135.png')
 SCOPE_ID = 0x2a2
 N_GLYPHS = 0x313
 
@@ -46,19 +36,13 @@ def entries(d):
     return out, o
 
 
-def tight(img, x, y, w, h, pad=12):
-    sub = img[y - pad:y + h + pad, x - pad:x + w + pad, 1] > 8
-    ys, xs = np.where(sub)
-    return (x - pad + xs.min(), y - pad + ys.min(), x - pad + xs.max() + 1, y - pad + ys.max() + 1)
-
-
 def build_dat(dat):
     ent, end = entries(dat)
     assert end <= len(dat), 'FE.dat is shorter than its entries'
     s, e = ent[SCOPE_ID]
     w, h = struct.unpack_from('<HH', dat, s)
     assert e - s == 4 and not (w != 0xffff and w >= 1 and h >= 1), 'glyph 0x%x is not an empty entry in this FE.dat' % SCOPE_ID
-    x, y, sw, sh = SHOOT
+    x, y, sw, sh = SCOPE
     rec = struct.pack('<HHbHH', sw, sh, 0, x, y)
     return dat[:s] + rec + dat[e:]
 
@@ -72,9 +56,15 @@ def main(apk):
         ctype = z.getinfo(DAT).compress_type
     hd, raw = amct.decode(blob)
     assert (hd['fmt'], hd['w'], hd['h']) == (3, 2048, 2048), 'unexpected FE.amct layout'
-    img = np.frombuffer(raw, np.uint8).reshape(2048, 2048, 2)
-    x, y, w, h = SHOOT
-    assert tight(img, x, y, w, h) == (x, y, x + w, y + h), 'stock Shoot glyph is not at the expected atlas rect'
+    img = np.frombuffer(raw, np.uint8).reshape(2048, 2048, 2).copy()
+    x, y, w, h = SCOPE
+    assert not img[y - 2:y + h + 2, x - 2:x + w + 2].any(), 'atlas area for the Scope icon is not empty'
+    from PIL import Image
+    icon = Image.open(PNG).convert('RGBA')
+    assert icon.size == (w, h), 'scope_135.png must be 135 x 135'
+    img[y:y + h, x:x + w, 0] = 255
+    img[y:y + h, x:x + w, 1] = np.array(icon)[..., 3]
+    atlas = amct.encode(hd, img.tobytes()); amct.verify(atlas, img.tobytes())
     new = build_dat(dat)
     ent, _ = entries(new)
     s, e = ent[SCOPE_ID]
@@ -82,10 +72,12 @@ def main(apk):
     tmp = tempfile.mkdtemp()
     p = os.path.join(tmp, DAT); os.makedirs(os.path.dirname(p)); open(p, 'wb').write(new)
     subprocess.run(['zip', '-q', '-X', '-0' if ctype == 0 else '-6', os.path.abspath(apk), DAT], cwd=tmp, check=True)
+    open(os.path.join(tmp, ATLAS), 'wb').write(atlas)
+    subprocess.run(['zip', '-q', '-X', '-0', os.path.abspath(apk), ATLAS], cwd=tmp, check=True)
     shutil.rmtree(tmp)
     with zipfile.ZipFile(apk) as z:
-        assert z.read(DAT) == new
-    print('patch_glyphs: Scope glyph 0x%x added (stock Shoot crosshair rect), FE.dat %d -> %d bytes, atlas unchanged' % (SCOPE_ID, len(dat), len(new)))
+        assert z.read(DAT) == new and z.read(ATLAS) == atlas
+    print('patch_glyphs: Scope glyph 0x%x -> own crosshair icon, FE.dat %d -> %d bytes' % (SCOPE_ID, len(dat), len(new)))
 
 
 if __name__ == '__main__':

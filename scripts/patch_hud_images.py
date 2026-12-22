@@ -14,7 +14,7 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.join(HERE, '..')
 sys.path[:0] = [HERE, os.path.join(ROOT, 'tools', 'atlas')]
 import amct, patch_glyphs as G, patch_menu as M
-FREE = (0, 1690, 1329, 358)                    # empty atlas area (asserted below)
+FREE = (0, 1690, 1187, 358)                    # empty atlas area (asserted below)
 SITES = ((0x201210, 'hook_a', 'cfg_prev_a'), (0x2011e4, 'hook_b', 'cfg_prev_b'))
 SHOW = dict(foot=1, vehicle=2, both=3)
 
