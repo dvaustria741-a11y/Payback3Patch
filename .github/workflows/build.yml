@@ -32,10 +32,6 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        stage: [1, 2, 3]   # crash bisect; remove the matrix once fixed
     env:
       GH_TOKEN: ${{ github.token }}
       JAVA_TOOL_OPTIONS: -Xmx6g
@@ -96,7 +92,6 @@ jobs:
           KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASS: ${{ secrets.KEY_PASSWORD }}
-          P3_STAGE: ${{ matrix.stage }}
           P3_NATIVE_RES: ${{ github.event.inputs.native_res == 'true' && '1' || '0' }}
           P3_INDIRECT_FULL: ${{ github.event.inputs.indirect_full == 'true' && '1' || '0' }}
         run: scripts/build.sh input/*.apks
@@ -126,6 +121,6 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Payback3-stage${{ matrix.stage }}
+          name: Payback3-patched-signed
           path: out/*
           retention-days: 14

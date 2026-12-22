@@ -47,10 +47,6 @@ else
   java -jar "$APKTOOL_JAR" b -o "$WORK/stage/base.apk" "$WORK/decoded"
 fi
 
-# Crash bisect (see build.yml): P3_STAGE=1 menu/FPS patches, 2 adds radio/camera/jump/knife, 3 adds HUD images, 4 (default) adds FPS BOOST.
-at() { local n=$1; shift; if [ "${P3_STAGE:-4}" -ge "$n" ]; then "$@"; fi; }
-echo "stage: ${P3_STAGE:-4}"
-
 # Shader patch (sharper final image). Edits Shaders.pack inside base.apk; apksigner re-signs below.
 python3 "$ROOT/scripts/patch_shaders.py" "$WORK/stage/base.apk"
 
@@ -64,46 +60,46 @@ python3 "$ROOT/scripts/patch_anim.py" "$WORK/stage/base.apk"
 if [ "${P3_RUNTIME:-1}" = "0" ]; then python3 "$ROOT/scripts/patch_native.py" "$WORK/stage/split_config.arm64_v8a.apk"; fi
 
 # FPS patch: adds a 120 option to Target FPS (only offered on ~120 Hz displays). P3_FPS120=0 disables.
-at 1 python3 "$ROOT/scripts/patch_fps.py" "$WORK/stage/split_config.arm64_v8a.apk"
+python3 "$ROOT/scripts/patch_fps.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
 # NATIVE RES (experimental): scene targets at full resolution instead of the game's 0.5 TAA scale. Off unless P3_NATIVE_RES=1.
-at 1 python3 "$ROOT/scripts/patch_native_res.py" "$WORK/stage/split_config.arm64_v8a.apk"
+python3 "$ROOT/scripts/patch_native_res.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
 # INDIRECT FULL (experimental): path tracing / indirect light targets at scene resolution instead of 0.5 of it. Off unless P3_INDIRECT_FULL=1.
-at 1 python3 "$ROOT/scripts/patch_indirect_full.py" "$WORK/stage/split_config.arm64_v8a.apk"
+python3 "$ROOT/scripts/patch_indirect_full.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
 # NO JITTER, always-on build-time variant (old workflow input, removed): camera jitter amplitude forced to 0. Off unless P3_NO_JITTER=1.
 # By default NO JITTER is linked to the in-game REMOVE GRAIN row instead (patch_menu.py jitter hook + patch_shaders.py TAA blend, P3_JITTER_LINK=0 disables).
-at 1 python3 "$ROOT/scripts/patch_no_jitter.py" "$WORK/stage/split_config.arm64_v8a.apk"
+python3 "$ROOT/scripts/patch_no_jitter.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
 # Adjustable rows in Options > Graphics (MIP BIAS / TAA FLOOR / INDIRECT BLEND). P3_RUNTIME=0 disables
 # (then the old workflow inputs bake the values in at build time).
-at 1 python3 "$ROOT/scripts/patch_menu.py" "$WORK/stage/split_config.arm64_v8a.apk"
+python3 "$ROOT/scripts/patch_menu.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
 # Radio song picker core (v3.0.4 only; appends to the patch_menu cave, so it must run after patch_menu.py). P3_RADIO=0 disables.
 # Play a song: write its 4-digit number (see tools/radio/README.md) into P3Radio.txt next to P3Patch.ini.
-at 2 python3 "$ROOT/scripts/patch_radio.py" "$WORK/stage/split_config.arm64_v8a.apk"
+python3 "$ROOT/scripts/patch_radio.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
 # In-game radio panel (opened by the stock radio button; drawn from the vehicle HUD with the game's own rect/text functions). P3_RADIO_UI=0 disables.
-at 2 python3 "$ROOT/scripts/patch_radio_ui.py" "$WORK/stage/split_config.arm64_v8a.apk"
+python3 "$ROOT/scripts/patch_radio_ui.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
 # Camera button in the vehicle HUD, next to the stock Radio button (toggles IN VEHICLE camera First/Third person; appends to the patch_menu cave, so it must run after patch_menu.py). P3_CAMERA_BTN=0 disables.
-at 2 python3 "$ROOT/scripts/patch_camera_btn.py" "$WORK/stage/split_config.arm64_v8a.apk"
+python3 "$ROOT/scripts/patch_camera_btn.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
 # Own HUD images from assets/hud/hud.json (docs/CUSTOM_HUD.md). Must run after patch_camera_btn.py. P3_HUD_IMAGES=0 disables.
-at 3 python3 "$ROOT/scripts/patch_hud_images.py" "$WORK/stage/base.apk" "$WORK/stage/split_config.arm64_v8a.apk"
+python3 "$ROOT/scripts/patch_hud_images.py" "$WORK/stage/base.apk" "$WORK/stage/split_config.arm64_v8a.apk"
 
 # Play the jump clip while walking/running too (the game only plays it when standing still). Its code goes in the patch_menu cave, so it runs after patch_menu.py. P3_RUNJUMP=0 disables.
-at 2 python3 "$ROOT/scripts/patch_jump.py" "$WORK/stage/split_config.arm64_v8a.apk"
+python3 "$ROOT/scripts/patch_jump.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
 # Knife: stock arms when idle, a different attack each time (clip 50, written by patch_anim.py). Appends to the patch_menu cave, so it runs after
 # patch_menu.py and before patch_licm.py. P3_KNIFE=0 disables.
-at 2 python3 "$ROOT/scripts/patch_knife.py" "$WORK/stage/split_config.arm64_v8a.apk"
+python3 "$ROOT/scripts/patch_knife.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
 # FPS BOOST data (v3.0.4 only): replacement shader modules (fewer cloud march steps + loop-invariant hoisting) appended to the end of the patch_menu cave, so it
 # must run last of the lib patches and after patch_shaders.py (it reads the final Shaders.pack). Needs spirv-tools. P3_LICM=0 disables (also removes the row).
-at 4 python3 "$ROOT/scripts/patch_licm.py" "$WORK/stage/base.apk" "$WORK/stage/split_config.arm64_v8a.apk"
-at 4 python3 "$ROOT/scripts/patch_fogskip.py" "$WORK/stage/split_config.arm64_v8a.apk"
+python3 "$ROOT/scripts/patch_licm.py" "$WORK/stage/base.apk" "$WORK/stage/split_config.arm64_v8a.apk"
+python3 "$ROOT/scripts/patch_fogskip.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
 # 16 KB page alignment needs build-tools 35+; fall back to 4 KB page alignment.
 if "$ZIPALIGN" 2>&1 | grep -q -- '-P'; then ZA_FLAGS=(-P 16 -f); else ZA_FLAGS=(-p -f); fi

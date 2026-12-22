@@ -21,7 +21,7 @@ CFGS = [
     dict(INIT_LO=0x17a2c0, CHECK_FN=0x10caac, LOOKUP=0x2feb28, CAVE_HOOK=0x552b10, CAVE_STR=0x5afe84,
          BLOCK_FIRST=0x329168, ARR_OFF=0x400, G_PAGE=0x2593000, G_LOW=0x788),
     dict(INIT_LO=0x17a858, CHECK_FN=0x10cdac, LOOKUP=0x2ffd64, CAVE_HOOK=0x5551a4, CAVE_STR=0x5b11c4,
-         BLOCK_FIRST=0x32a3a4, ARR_OFF=0x408, G_PAGE=0x2596000, G_LOW=0x888),
+         BLOCK_FIRST=0x32a3a4, ARR_OFF=0x40c, G_PAGE=0x2596000, G_LOW=0x888),
 ]
 LABEL_ID = 0x2000
 NOP = 0xD503201F
@@ -77,6 +77,10 @@ def build_init(d):
     assert orig[0] == 0x52800500, 'unexpected mov w0,#0x28 at init'       # mov w0,#0x28
     assert orig[2] == 0xF81F83A8, 'unexpected stur x8,[x29,#-8] at init'  # stur x8,[x29,#-8]
     assert orig[6] == bl_(INIT_LO + 24, CHECK_FN), 'unexpected check call at init'
+    # struct offsets differ between game versions (3.0.4: +0x408, 3.0.5: +0x40c): the game's own store of the first list entry (60) must match
+    assert orig[5] == 0xB9000000 | ((ARR_OFF >> 2) << 10) | (22 << 5) | 8, 'ARR_OFF does not match the game\'s store of the first FPS entry'
+    assert orig[18] == adrp(INIT_LO + 4 * 18, 19, G_PAGE), 'G_PAGE does not match the game\'s adrp at init'
+    assert orig[19] == 0x91000000 | (G_LOW << 10) | (19 << 5) | 19, 'G_LOW does not match the game\'s add at init'
     code = []
     def emit(v):
         code.append(v)

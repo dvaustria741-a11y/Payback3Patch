@@ -41,6 +41,7 @@ Manual run: Actions > Build patched Payback 3 > Run workflow.
 ## 3.0.5 port
 All patches were moved from v3.0.4 to v3.0.5 by matching the two `libpayback3.so` files instruction by instruction (98.4 % matched). Sections below describe the patches; **addresses quoted in them are the 3.0.4 / 3.0.3 ones**, the scripts hold the current 3.0.5 addresses.
 Changes besides addresses: the on-foot HUD pause-button draws are at `0x201210` / `0x2011e4`; the fog skip globals moved inside their page; the run-jump code now lives in the patch_menu cave (3.0.5 has no padding run big enough), so `patch_jump.py` runs after `patch_menu.py`; `radio_ui.bin` (no source in the repo) had its embedded addresses rewritten in place.
+Fix after the first 3.0.5 build crashed on start: the Target FPS list is at `+0x40c` of the settings block in 3.0.5 (`+0x408` in 3.0.4), so `patch_fps.py` now uses `ARR_OFF=0x40c` and asserts it against the game's own store. Checked by emulating the patched init code next to the stock code (same list on a 60 Hz display; 120 added first on a 120 Hz one). **Not tested on a device.**
 Verified: `scripts/build.sh` completes on the 3.0.5 HQ set; patched words and embedded addresses compared against the patched 3.0.4 library. **Not tested on a device.** The `tools/licm/test_*.py` emulation tests still use 3.0.4 addresses and were not run.
 
 ## 120 FPS
@@ -149,6 +150,3 @@ PNGs listed in `assets/hud/hud.json` are drawn on the HUD, on foot and/or in veh
 
 ## Scope button icon
 The Scope button now uses its own crosshair (`assets/glyphs/scope_135.png`, white + alpha) instead of the stock Shoot crosshair; `scripts/patch_glyphs.py` writes it into `FE.amct`. The Shoot button is unchanged. Patch run checked; not tested on a device.
-
-## Crash bisect builds
-Temporary. Each push builds `Payback3-stage1` (menu / FPS patches), `stage2` (+ radio, camera button, jump, knife) and `stage3` (+ HUD images). The full build (+ FPS BOOST) is the one that crashed on open. Not tested on a device.
