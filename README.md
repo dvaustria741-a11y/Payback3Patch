@@ -83,7 +83,7 @@ Clip source: `tools/anim/make_gta_jump.py <male.dat> <ped.ifp> out.bin preview.p
 ## Knife: natural hold + 4 attacks (v3.0.4)
 - **Holding:** the arms are the stock ones, same as with the pistol (no knife stance).
 - **Attacking:** each attack plays the next move: slash, backhand, stab, overhead, then repeats. The arms blend in and out with the attack timer.
-- **Smoother moves (v3.0.5):** backhand, stab and overhead now twist and lean the chest (spine bones 3/4/5, head counter-rotates), keep a bent elbow, and have wind-up, fast strike, follow-through and recover. Left arm raised as a guard. Overhead follow-through ends with the blade forward-down instead of straight down.
+- **Smoother moves (v3.0.5):** backhand, stab and overhead now twist and lean the chest (spine bones 3/4/5, head counter-rotates), keep a bent elbow, and have wind-up, fast strike, follow-through and recover. Left arm raised as a guard. Overhead follow-through ends with the blade forward-down instead of straight down; the overhead is slower and heavier (longer wind-up, chop peaks later with a softer ease).
 
 `tools/anim/make_attacks.py` builds `assets/knife.bin` (clip 50, 4 x 30 frames; slash from the GTA SA "Better Animations" pack, the other three posed by script). `scripts/patch_knife.py` hooks the knife block of the anim builder (`0x1261e0` phase, `0x12642c` weight) and keeps a per-character attack counter at `.bss + 0x600`. `P3_KNIFE=0` disables.
 
