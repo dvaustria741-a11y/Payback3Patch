@@ -1,0 +1,5 @@
+{
+  "images": [
+    { "png": "test.png", "show": "both", "dx": 4.75, "dy": 1.25, "height": 100, "colors": 5 }
+  ]
+}

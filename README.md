@@ -143,3 +143,6 @@ What Off does (all sites checked against the v3.0.4 bytes, any other lib is left
 
 Not touched: screen-space contact shadows (`ScreenShadow` in the Light_Directional shaders) and baked / ambient occlusion. Tests: `tools/licm/test_shadowoff.py`, `test_hook.py` (both gates), `test_row.py`.
 Verified here: spirv-val, Unicorn emulation of the real patched bytes. Not verified: on a device (look, FPS gain).
+
+## Custom HUD images
+PNGs listed in `assets/hud/hud.json` are drawn on the HUD, on foot and/or in vehicle, in their own flat colours. A test badge (red, green, blue dots) is enabled under the camera button. Guide: `docs/CUSTOM_HUD.md`. Verified by emulation and patch run only; not tested on a device.

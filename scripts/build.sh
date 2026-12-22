@@ -86,6 +86,9 @@ python3 "$ROOT/scripts/patch_radio_ui.py" "$WORK/stage/split_config.arm64_v8a.ap
 # Camera button in the vehicle HUD, next to the stock Radio button (toggles IN VEHICLE camera First/Third person; appends to the patch_menu cave, so it must run after patch_menu.py). P3_CAMERA_BTN=0 disables.
 python3 "$ROOT/scripts/patch_camera_btn.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
+# Own HUD images from assets/hud/hud.json (docs/CUSTOM_HUD.md). Must run after patch_camera_btn.py. P3_HUD_IMAGES=0 disables.
+python3 "$ROOT/scripts/patch_hud_images.py" "$WORK/stage/base.apk" "$WORK/stage/split_config.arm64_v8a.apk"
+
 # Play the jump clip while walking/running too (the game only plays it when standing still). Its code goes in the patch_menu cave, so it runs after patch_menu.py. P3_RUNJUMP=0 disables.
 python3 "$ROOT/scripts/patch_jump.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
