@@ -101,6 +101,9 @@ python3 "$ROOT/scripts/patch_knife.py" "$WORK/stage/split_config.arm64_v8a.apk"
 python3 "$ROOT/scripts/patch_licm.py" "$WORK/stage/base.apk" "$WORK/stage/split_config.arm64_v8a.apk"
 python3 "$ROOT/scripts/patch_fogskip.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
+# Smaller install: deflate classes*.dex (stock stores them uncompressed, 17 MB -> ~7 MB). P3_COMPRESS_DEX=0 disables.
+if [ "${P3_COMPRESS_DEX:-1}" != "0" ]; then python3 "$ROOT/scripts/compress_dex.py" "$WORK/stage/base.apk" "$WORK/stage/split_gpdeku.apk"; fi
+
 # 16 KB page alignment needs build-tools 35+; fall back to 4 KB page alignment.
 if "$ZIPALIGN" 2>&1 | grep -q -- '-P'; then ZA_FLAGS=(-P 16 -f); else ZA_FLAGS=(-p -f); fi
 echo "zipalign flags: ${ZA_FLAGS[*]}"
