@@ -305,7 +305,7 @@ foot_hook2:
 .balign 16
 aim_hook:
     // replaces `ldrh w9, [x19, #2176]` at 0x2e37b8 (end of the per-player button input; x19 = ped, x23 = player slot). With Scope on, marks Shoot as
-    // held in the single-player fire table (0x2ffff18), so every reader of the button (camera, aim drag, body, player update) sees it.
+    // held in the fire table the game itself uses for this ped (0x2ffff18, or 0x300a9e8 when [ped+24]+65 is set), so every reader of the button (camera, aim drag, body, player update) sees it.
     // Written as 2 (real input writes 1) so our own value is never taken for a real press. fire_hook drops the shot.
     ldrh w9, [x19, #2176]
     stp x8, x10, [sp, #-48]!
@@ -339,8 +339,14 @@ aim_hook:
     movk x16, #0x537, lsl #16
     add x11, x17, x16            // &injected
     str xzr, [x11]
+    ldr x8, [x19, #24]
+    ldrb w8, [x8, #65]           // the game's own choice of fire table (see the stores at 0x2e3798 / 0x2e37ac)
     movz x16, #0xff18
     movk x16, #0x2ff, lsl #16
+    cbz w8, 3f
+    movz x16, #0xa9e8
+    movk x16, #0x300, lsl #16
+3:
     add x10, x17, x16
     add x10, x10, x23            // &fire[slot]
     ldrb w8, [x10]
@@ -357,9 +363,6 @@ aim_hook:
     movz x16, #0xe3d8
     movk x16, #0x537, lsl #16
     ldrb w8, [x17, x16]
-    cbnz w8, 9f
-    ldr x8, [x19, #24]
-    ldrb w8, [x8, #65]           // nonzero: the game uses its other fire table
     cbnz w8, 9f
     ldr w8, [x19, #1540]         // weapon: not unarmed, not 3, 0xe, 0x14, knife 0x64
     cbz w8, 9f
