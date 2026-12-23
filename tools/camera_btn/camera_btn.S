@@ -312,97 +312,116 @@ foot_hook2:
     b common
 .balign 16
 aim_hook:
-    // replaces `ldrh w9, [x19, #2176]` at 0x2e37b8 (end of the per-player button input; x19 = ped, x23 = player slot). With Scope on, marks Shoot as
-    // held in the fire table the game itself uses for this ped (0x2ffff18, or 0x300a9e8 when [ped+24]+65 is set), so every reader of the button (camera, aim drag, body, player update) sees it.
-    // Written as 2 (real input writes 1) so our own value is never taken for a real press. fire_hook drops the shot.
-    ldrh w9, [x19, #2176]
-    stp x8, x10, [sp, #-48]!
-    stp x11, x12, [sp, #16]
-    stp x16, x17, [sp, #32]
-    mrs x12, nzcv
+    // replaces `ldrb w8, [sp, #104]` at 0x2d8264 (player update, once per ped; x20 = globals page, [x20+2752] = ped being updated): w8 = this frame's
+    // "fire" byte. For the local player with Scope on it becomes 1 and the player's slot in the fire table is marked 2 (real input writes 1),
+    // so the game runs its whole held-Shoot path (aim, camera, aim drag, facing). fire_hook then drops the shot.
+    ldrb w8, [sp, #104]
+    stp x29, x30, [sp, #-128]!
+    mov x29, sp
+    stp x0, x1, [sp, #16]
+    stp x2, x3, [sp, #32]
+    stp x9, x10, [sp, #48]
+    stp x11, x12, [sp, #64]
+    stp x13, x16, [sp, #80]
+    str x17, [sp, #96]
+    str x8, [sp, #104]
+    stp x19, x21, [sp, #112]
     adr x17, cfg_vaddr
     ldr w16, [x17]
     sub x17, x17, x16
-    movz x16, #0xe4a0            // debug area: [0] last decision, [1] weapon id, [2] local-pass counter (the Scope icon colour shows [0], see hud.c)
+    movz x16, #0xe4a0            // debug area: [0] last decision, [1] weapon id, [2] pass counter (the Scope icon colour shows [0], see hud.c)
     movk x16, #0x537, lsl #16
-    add x16, x17, x16
-    ldrb w8, [x16]
-    cbnz w8, 1f
-    mov w8, #1                   // 1 = entered, no player pass yet
-    strb w8, [x16]
+    add x21, x17, x16
+    ldrb w0, [x21]
+    cbnz w0, 1f
+    mov w0, #1                   // 1 = entered, no local pass yet
+    strb w0, [x21]
 1:
-    tbnz w23, #31, 9f            // x23 < 0: not a player slot (the game tests this at 0x2e3744). Offline the only player is the local one.
-    ldr w8, [x19, #1540]
-    strb w8, [x16, #1]
-    ldrb w8, [x16, #2]
-    add w8, w8, #1
-    strb w8, [x16, #2]
+    ldr x19, [x20, #2752]         // ped being updated
+    movz x16, #0xeb70            // index of the local player, as the game reads it at 0x2d826c
+    movk x16, #0x2fa, lsl #16
+    ldr w0, [x17, x16]
+    movz x16, #0x13d8
+    movk x16, #0x30, lsl #16
+    add x16, x17, x16
+    blr x16                      // 0x3013d8(index) = local player's ped
+    cmp x0, x19
+    b.ne 9f                      // another ped
+    adr x17, cfg_vaddr           // the call may have used x17
+    ldr w16, [x17]
+    sub x17, x17, x16
+    ldr w0, [x19, #1540]
+    strb w0, [x21, #1]
+    ldrb w0, [x21, #2]
+    add w0, w0, #1
+    strb w0, [x21, #2]
     movz x16, #0xe458
     movk x16, #0x537, lsl #16
     add x11, x17, x16            // &injected
     str xzr, [x11]
-    ldr x8, [x19, #24]
-    ldrb w8, [x8, #65]           // the game's own choice of fire table (see the stores at 0x2e3798 / 0x2e37ac)
+    ldrsb x12, [x19, #2102]       // player slot
+    tbnz w12, #31, 9f
+    ldr x0, [x19, #24]
+    ldrb w0, [x0, #65]           // the game's own choice of fire table (see the stores at 0x2e3798 / 0x2e37ac)
     movz x16, #0xff18
     movk x16, #0x2ff, lsl #16
-    cbz w8, 3f
+    cbz w0, 3f
     movz x16, #0xa9e8
     movk x16, #0x300, lsl #16
 3:
     add x10, x17, x16
-    add x10, x10, x23            // &fire[slot]
-    ldrb w8, [x10]
-    cmp w8, #1
-    b.eq 71f                     // real Shoot held: shoot normally
-    cmp w8, #2
-    b.ne 2f
-    strb wzr, [x10]              // drop our old mark, then decide again
-2:
+    add x10, x10, x12            // &fire[slot]
+    ldr x8, [sp, #104]
+    cbnz w8, 71f                 // real Shoot held: shoot normally
     movz x16, #0xe418
     movk x16, #0x537, lsl #16
-    ldrb w8, [x17, x16]
-    cbz w8, 72f
+    ldrb w0, [x17, x16]
+    cbz w0, 72f
     movz x16, #0xe3d8
     movk x16, #0x537, lsl #16
-    ldrb w8, [x17, x16]
-    cbnz w8, 73f
-    ldr w8, [x19, #1540]         // weapon: not unarmed, not 3, 0xe, 0x14, knife 0x64
-    cbz w8, 74f
-    cmp w8, #0x3
+    ldrb w0, [x17, x16]
+    cbnz w0, 73f
+    ldr w0, [x19, #1540]          // weapon: not unarmed, not 3, 0xe, 0x14, knife 0x64
+    cbz w0, 74f
+    cmp w0, #0x3
     b.eq 74f
-    cmp w8, #0xe
+    cmp w0, #0xe
     b.eq 74f
-    cmp w8, #0x14
+    cmp w0, #0x14
     b.eq 74f
-    cmp w8, #0x64
+    cmp w0, #0x64
     b.eq 74f
-    mov w8, #2
-    strb w8, [x10]
+    mov w0, #2
+    strb w0, [x10]
     str x19, [x11]
-    strb w23, [x11, #8]          // player slot, for the clear thunks
-    mov w8, #7
+    strb w12, [x11, #8]          // player slot, for the clear thunks
+    mov w8, #1
+    str x8, [sp, #104]
+    mov w0, #7
     b 75f
 71:
-    mov w8, #3
+    mov w0, #3
     b 75f
 72:
-    mov w8, #4
+    mov w0, #4
     b 75f
 73:
-    mov w8, #5
+    mov w0, #5
     b 75f
 74:
-    mov w8, #6
+    mov w0, #6
 75:
-    movz x16, #0xe4a0
-    movk x16, #0x537, lsl #16
-    add x16, x17, x16
-    strb w8, [x16]
+    strb w0, [x21]
 9:
-    msr nzcv, x12
-    ldp x16, x17, [sp, #32]
-    ldp x11, x12, [sp, #16]
-    ldp x8, x10, [sp], #48
+    ldr x8, [sp, #104]
+    ldr x17, [sp, #96]
+    ldp x13, x16, [sp, #80]
+    ldp x11, x12, [sp, #64]
+    ldp x9, x10, [sp, #48]
+    ldp x2, x3, [sp, #32]
+    ldp x0, x1, [sp, #16]
+    ldp x19, x21, [sp, #112]
+    ldp x29, x30, [sp], #128
     ret
 .balign 16
 fire_hook:

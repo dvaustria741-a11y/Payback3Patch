@@ -14,7 +14,7 @@
     is the global behind GOT 0x5cc870 (same one the vehicle buttons use). It is only shown on foot: the game's own camera selector 0x26bd6c
     (runs every frame) is hooked at its three value loads (0x26bd94 / 0x26be14 / 0x26be2c) to keep an in-vehicle flag byte at 0x537e3d8
     (patch_menu zero page + 0x580); the vehicle HUD function itself also runs on foot, so it cannot be used for that.
-  * ON FOOT Scope button (glyph 0x2a2): toggles a real aim (0x2e37b8 -> aim_hook, 0x2cbaa0 -> fire_hook). Bright = on. Cleared in a vehicle.
+  * ON FOOT Scope button (glyph 0x2a2): toggles a real aim (0x2d8264 -> aim_hook, 0x2cbaa0 -> fire_hook). Bright = on. Cleared in a vehicle.
 Env: P3_CAMERA_BTN (default 1, 0 = off).
 """
 import hashlib, json, os, struct, sys, zipfile
@@ -31,14 +31,14 @@ SEL_FOOT = 0x26bd94        # in 0x26bd6c (the game's camera mode selector, runs 
 SEL_PICK = 0x26be14        # `ldr w8,[x8]` (vehicle-or-foot pick) -> bl sel_pick (sets the flag from the address picked)
 SEL_VEH = 0x26be2c         # `ldr w8,[x8,#0x110]` (IN VEHICLE value) -> bl sel_veh (sets the in-vehicle flag)
 SITE_FOOT2 = 0x2011e4       # `bl 0x24b4a4` that draws the pause glyph 0x1a2 on the normal gameplay path -> bl foot_hook2
-SITE_AIM = 0x2e37b8          # `ldrh w9,[x19,#2176]` at the end of the button input -> bl aim_hook (Scope = Shoot held)
+SITE_AIM = 0x2d8264          # `ldrb w8,[sp,#104]` (fire byte) in the player update -> bl aim_hook (Scope = Shoot held)
 SITE_FIRE = 0x2cbaa0         # `strb w8,[x19,#1500]` in the weapon update -> bl fire_hook (drops the shot while Scope injects)
 SITE_CLR_HUD = 0x281378      # `strb wzr,[x8,x25]` HUD Shoot widget, released -> bl clr_hud (keeps Scope's mark)
 SITE_CLR_PED = 0x2d6da0      # `strb wzr,[x11,x8]` player update clears the entry -> bl clr_ped
 SITE_CLR_HUD2 = 0x282034     # `strb wzr,[x9,w25,sxtw]` -> bl clr_hud2
 SITE_FOOT = 0x201210        # `bl 0x24f004` that draws the pause glyph 0x1a2 in the on-foot HUD: -> bl foot_hook
 CAVE_LIMIT = 0x3000 + 0x2000 + 0x4000
-GUARDS = {SITE_CLR_HUD: 0x3839691F, SITE_CLR_PED: 0x3828697F, SITE_CLR_HUD2: 0x3839C93F, SITE_AIM: 0x79510269, 0x2e37bc: 0xF9400E68, SITE_FIRE: 0x39177268, SITE: 0x1F0E292A, SEL_FOOT: 0xB9411508, SEL_PICK: 0xB9400108, SEL_VEH: 0xB9411108, SITE_FOOT: 0x9401377D, SITE_FOOT2: 0x940128B0, 0x24f004: 0xFC190FEE, 0x24f6b4: 0x2F00E400, 0x24f6d8: 0x2F00E400, 0x205728: 0xF0001E28,
+GUARDS = {SITE_CLR_HUD: 0x3839691F, SITE_CLR_PED: 0x3828697F, SITE_CLR_HUD2: 0x3839C93F, SITE_AIM: 0x3941A3E8, 0x2d8268: 0x34000408, SITE_FIRE: 0x39177268, SITE: 0x1F0E292A, SEL_FOOT: 0xB9411508, SEL_PICK: 0xB9400108, SEL_VEH: 0xB9411108, SITE_FOOT: 0x9401377D, SITE_FOOT2: 0x940128B0, 0x24f004: 0xFC190FEE, 0x24f6b4: 0x2F00E400, 0x24f6d8: 0x2F00E400, 0x205728: 0xF0001E28,
           0x1caa50: 0xA9BD7BFD, 0x26bd94: 0xB9411508, 0x26be2c: 0xB9411108}
 
 
