@@ -1,6 +1,6 @@
 {
- "size": 2112,
- "cfg_vaddr": 2096,
+ "size": 2048,
+ "cfg_vaddr": 2032,
  "sel_foot": 352,
  "sel_veh": 400,
  "sel_pick": 448,
@@ -10,9 +10,9 @@
  "foot_hook": 496,
  "foot_hook2": 1312,
  "aim_hook": 1376,
- "fire_hook": 1760,
- "clr_hud": 1808,
- "clr_ped": 1904,
- "clr_hud2": 2000,
- "sha1": "288eb24c32fd8a50b1248efa92a128eb82a70ba4"
+ "fire_hook": 1696,
+ "clr_hud": 1744,
+ "clr_ped": 1840,
+ "clr_hud2": 1936,
+ "sha1": "1daad398c3f7ad56dd5155dba5553e06f0c7702b"
 }

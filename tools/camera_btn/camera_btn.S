@@ -323,29 +323,15 @@ aim_hook:
     adr x17, cfg_vaddr
     ldr w16, [x17]
     sub x17, x17, x16
-    movz x16, #0xeb70
-    movk x16, #0x2fa, lsl #16
-    ldrsw x8, [x17, x16]
-    movz x16, #0x2d40
-    movk x16, #0x2fb, lsl #16
-    add x10, x17, x16
-    add x10, x10, x8, lsl #8
-    ldrh w11, [x10, #0xc2]
-    mov w8, #0xffff
-    cmp w11, w8
-    b.ne 1f
-    ldrh w11, [x10, #0xc0]
-1:
-    sxth x11, w11
-    movz x16, #0xed38
-    movk x16, #0x2fa, lsl #16
-    add x16, x17, x16
-    ldr x8, [x16, x11, lsl #3]
-    cmp x8, x19
-    b.ne 9f                      // another player: leave `injected` alone
     movz x16, #0xe4a0            // debug area: [0] last decision, [1] weapon id, [2] local-pass counter (the Scope icon colour shows [0], see hud.c)
     movk x16, #0x537, lsl #16
     add x16, x17, x16
+    ldrb w8, [x16]
+    cbnz w8, 1f
+    mov w8, #1                   // 1 = entered, no player pass yet
+    strb w8, [x16]
+1:
+    tbnz w23, #31, 9f            // x23 < 0: not a player slot (the game tests this at 0x2e3744). Offline the only player is the local one.
     ldr w8, [x19, #1540]
     strb w8, [x16, #1]
     ldrb w8, [x16, #2]
