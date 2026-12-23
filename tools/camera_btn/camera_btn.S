@@ -377,6 +377,7 @@ aim_hook:
     mov w8, #2
     strb w8, [x10]
     str x19, [x11]
+    strb w23, [x11, #8]          // player slot, for the clear thunks
 9:
     msr nzcv, x12
     ldp x16, x17, [sp, #32]
@@ -400,6 +401,62 @@ fire_hook:
 9:
     ret
 .balign 16
+.macro CLEAR_THUNK name, base, idx, idxw
+.balign 16
+\name:
+    // replaces a `strb wzr, [base, idx]` that writes "Shoot not held" into the fire table. Does that write, then re-applies Scope's mark for the injected player,
+    // so the HUD and the player update cannot erase it before the camera and aim-drag code read it.
+    strb wzr, [\base, \idx]
+    stp x16, x17, [sp, #-32]!
+    str x15, [sp, #16]
+    mrs x15, nzcv
+    adr x17, cfg_vaddr
+    ldr w16, [x17]
+    sub x17, x17, x16
+    movz x16, #0xe458
+    movk x16, #0x537, lsl #16
+    add x17, x17, x16
+    ldr x16, [x17]
+    cbz x16, 9f
+    ldrb w16, [x17, #8]
+    cmp w16, \idxw
+    b.ne 9f
+    mov w16, #2
+    strb w16, [\base, \idx]
+9:
+    msr nzcv, x15
+    ldr x15, [sp, #16]
+    ldp x16, x17, [sp], #32
+    ret
+.endm
+CLEAR_THUNK clr_hud, x8, x25, w25
+CLEAR_THUNK clr_ped, x11, x8, w8
+.balign 16
+clr_hud2:
+    sxtw x15, w25
+    strb wzr, [x9, x15]
+    stp x16, x17, [sp, #-32]!
+    str x15, [sp, #16]
+    mrs x15, nzcv
+    adr x17, cfg_vaddr
+    ldr w16, [x17]
+    sub x17, x17, x16
+    movz x16, #0xe458
+    movk x16, #0x537, lsl #16
+    add x17, x17, x16
+    ldr x16, [x17]
+    cbz x16, 9f
+    ldrb w16, [x17, #8]
+    cmp w16, w25
+    b.ne 9f
+    mov w16, #2
+    sxtw x17, w25
+    strb w16, [x9, x17]
+9:
+    msr nzcv, x15
+    ldr x15, [sp, #16]
+    ldp x16, x17, [sp], #32
+    ret
 .balign 16
 cfg_vaddr:
     .word 0

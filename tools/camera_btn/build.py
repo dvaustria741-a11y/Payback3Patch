@@ -16,7 +16,7 @@ def main():
     data = open(binf, 'rb').read()
     assert sym['camera_btn_hook'] == 0 and len(data) % 16 == 0
     open(os.path.join(OUT, 'camera_btn.bin'), 'wb').write(data)
-    meta = dict(size=len(data), cfg_vaddr=sym['cfg_vaddr'], sel_foot=sym['sel_foot'], sel_veh=sym['sel_veh'], sel_pick=sym['sel_pick'], sel_foot_tail=sym['sel_foot_tail'], sel_veh_tail=sym['sel_veh_tail'], sel_pick_tail=sym['sel_pick_tail'], foot_hook=sym['foot_hook'], foot_hook2=sym['foot_hook2'], aim_hook=sym['aim_hook'], fire_hook=sym['fire_hook'], sha1=hashlib.sha1(data).hexdigest())
+    meta = dict(size=len(data), cfg_vaddr=sym['cfg_vaddr'], sel_foot=sym['sel_foot'], sel_veh=sym['sel_veh'], sel_pick=sym['sel_pick'], sel_foot_tail=sym['sel_foot_tail'], sel_veh_tail=sym['sel_veh_tail'], sel_pick_tail=sym['sel_pick_tail'], foot_hook=sym['foot_hook'], foot_hook2=sym['foot_hook2'], aim_hook=sym['aim_hook'], fire_hook=sym['fire_hook'], clr_hud=sym['clr_hud'], clr_ped=sym['clr_ped'], clr_hud2=sym['clr_hud2'], sha1=hashlib.sha1(data).hexdigest())
     json.dump(meta, open(os.path.join(OUT, 'camera_btn.json'), 'w'), indent=1)
     print(meta)
 

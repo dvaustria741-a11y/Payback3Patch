@@ -1,6 +1,6 @@
 {
- "size": 1728,
- "cfg_vaddr": 1712,
+ "size": 2032,
+ "cfg_vaddr": 2016,
  "sel_foot": 352,
  "sel_veh": 400,
  "sel_pick": 448,
@@ -10,6 +10,9 @@
  "foot_hook": 496,
  "foot_hook2": 1312,
  "aim_hook": 1376,
- "fire_hook": 1664,
- "sha1": "9552916f5c225b093b2c73f2049878bc40a40752"
+ "fire_hook": 1680,
+ "clr_hud": 1728,
+ "clr_ped": 1824,
+ "clr_hud2": 1920,
+ "sha1": "f855e48939e30e440239aba28f23c749ae4e388e"
 }
