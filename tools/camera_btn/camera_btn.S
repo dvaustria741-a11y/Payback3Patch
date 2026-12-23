@@ -343,6 +343,14 @@ aim_hook:
     ldr x8, [x16, x11, lsl #3]
     cmp x8, x19
     b.ne 9f                      // another player: leave `injected` alone
+    movz x16, #0xe4a0            // debug area: [0] last decision, [1] weapon id, [2] local-pass counter (the Scope icon colour shows [0], see hud.c)
+    movk x16, #0x537, lsl #16
+    add x16, x17, x16
+    ldr w8, [x19, #1540]
+    strb w8, [x16, #1]
+    ldrb w8, [x16, #2]
+    add w8, w8, #1
+    strb w8, [x16, #2]
     movz x16, #0xe458
     movk x16, #0x537, lsl #16
     add x11, x17, x16            // &injected
@@ -359,7 +367,7 @@ aim_hook:
     add x10, x10, x23            // &fire[slot]
     ldrb w8, [x10]
     cmp w8, #1
-    b.eq 9f                      // real Shoot held: shoot normally
+    b.eq 71f                     // real Shoot held: shoot normally
     cmp w8, #2
     b.ne 2f
     strb wzr, [x10]              // drop our old mark, then decide again
@@ -367,25 +375,43 @@ aim_hook:
     movz x16, #0xe418
     movk x16, #0x537, lsl #16
     ldrb w8, [x17, x16]
-    cbz w8, 9f
+    cbz w8, 72f
     movz x16, #0xe3d8
     movk x16, #0x537, lsl #16
     ldrb w8, [x17, x16]
-    cbnz w8, 9f
+    cbnz w8, 73f
     ldr w8, [x19, #1540]         // weapon: not unarmed, not 3, 0xe, 0x14, knife 0x64
-    cbz w8, 9f
+    cbz w8, 74f
     cmp w8, #0x3
-    b.eq 9f
+    b.eq 74f
     cmp w8, #0xe
-    b.eq 9f
+    b.eq 74f
     cmp w8, #0x14
-    b.eq 9f
+    b.eq 74f
     cmp w8, #0x64
-    b.eq 9f
+    b.eq 74f
     mov w8, #2
     strb w8, [x10]
     str x19, [x11]
     strb w23, [x11, #8]          // player slot, for the clear thunks
+    mov w8, #7
+    b 75f
+71:
+    mov w8, #3
+    b 75f
+72:
+    mov w8, #4
+    b 75f
+73:
+    mov w8, #5
+    b 75f
+74:
+    mov w8, #6
+75:
+    movz x16, #0xe4a0
+    movk x16, #0x537, lsl #16
+    add x16, x17, x16
+    strb w8, [x16]
 9:
     msr nzcv, x12
     ldp x16, x17, [sp, #32]
