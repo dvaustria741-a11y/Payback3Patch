@@ -10,6 +10,9 @@
 | `dx`, `dy` | offset from the pause button, in pause-button widths / heights (right / down) |
 | `height` | pixels; the pause button is 100 |
 | `colors` | number of flat colours (default 4). Gradients and photos get banded |
+| `rgb` | optional, hex such as `FFFFFF`: one flat colour with smooth edges from the PNG's alpha (no banding) |
+
+`show: scope` is the Scope button icon (`scope.png`, white): it is drawn inside the button box that `camera_btn.S` computes, shown only while armed, and drawn twice while Scope is on. The stock glyph 0x2a2 stays in the atlas only to size the tap area.
 
 Remove the test badge by deleting its entry (`"images": []` turns the feature off).
 

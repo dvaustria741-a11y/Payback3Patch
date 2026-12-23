@@ -16,14 +16,16 @@ sys.path[:0] = [HERE, os.path.join(ROOT, 'tools', 'atlas')]
 import amct, patch_glyphs as G, patch_menu as M
 FREE = (0, 1690, 1187, 358)                    # empty atlas area (asserted below)
 SITES = ((0x201210, 'hook_a', 'cfg_prev_a'), (0x2011e4, 'hook_b', 'cfg_prev_b'))
-SHOW = dict(foot=1, vehicle=2, both=3)
+SHOW = dict(foot=1, vehicle=2, both=3, scope=4)   # scope: drawn in the Scope button box (see tools/hud/hud.c)
 
 
-def layers(path, height, ncol):
+def layers(path, height, ncol, rgb=None):
     im = Image.open(path).convert('RGBA')
     im = im.resize((max(1, round(im.width * height / im.height)), height), Image.LANCZOS)
     a = np.array(im); solid = a[..., 3] > 8
     assert solid.any(), path + ' is fully transparent'
+    if rgb is not None:                      # one flat colour, smooth edges from the alpha channel
+        v = int(rgb, 16); yield a[..., 3].copy(), (v >> 16 & 255) | (v & 0xff00) | (v & 255) << 16; return
     q = Image.fromarray(a[..., :3][solid].reshape(-1, 1, 3)).quantize(ncol, dither=Image.Dither.NONE)
     pal = np.array(q.getpalette()[:ncol * 3]).reshape(-1, 3)
     idx = np.full(solid.shape, -1); idx[solid] = np.array(q).ravel()
@@ -61,7 +63,7 @@ def main(base, split):
     assert not img[fy:fy + fh, fx:fx + fw].any(), 'free atlas area is not empty'
     table, x, y, rowh = [], fx, fy, 0
     for e in cfg['images']:
-        for mask, rgb in layers(os.path.join(ROOT, 'assets', 'hud', e['png']), int(e['height']), int(e.get('colors', 4))):
+        for mask, rgb in layers(os.path.join(ROOT, 'assets', 'hud', e['png']), int(e['height']), int(e.get('colors', 4)), e.get('rgb')):
             h, w = mask.shape
             if x + w + 4 > fx + fw: x, y, rowh = fx, y + rowh, 0
             assert x + w + 4 <= fx + fw and y + h + 4 <= fy + fh, 'atlas area full: use smaller images or fewer colours'

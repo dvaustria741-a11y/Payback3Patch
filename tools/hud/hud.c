@@ -11,6 +11,7 @@ const volatile u32 cfg_rx = 0, cfg_ry = 0, cfg_rw = 0, cfg_rh = 0;              
 #define TABLE 0x2f99e44ul
 #define DRAW 0x24f004ul
 #define IN_VEHICLE 0x537e3d8ul /* flag kept by patch_camera_btn.py */
+#define SCOPE 0x537e480ul /* u32 state (0 hidden, 1 shown, 2 on), f32 x, y, w, h: written by tools/camera_btn/camera_btn.S */
 #define REF 0x1a2
 
 static inline u64 base(void) { u64 p; __asm__("adr %0, cfg_vaddr" : "=r"(p)); return p - cfg_vaddr; }
@@ -22,6 +23,15 @@ static void images(u32 col, float px, float py) {
     u32 state = *(volatile u8*)(b + IN_VEHICLE) ? 2 : 1, a = col >> 24;
     const Layer* l = (const Layer*)(b + cfg_table);
     for (u32 i = 0; i < cfg_count; i++, l++) {
+        if (l->show == 4) {                      /* Scope button icon: sits in the box camera_btn.S computed, drawn twice while Scope is on */
+            u32 st = *(volatile u32*)(b + SCOPE); const float* p = (const float*)(b + SCOPE + 4);
+            if (state != 1 || !st) continue;
+            g->yoff = 0; g->w = p[2]; g->h = p[3];
+            g->u0 = s.u0 + ((int)l->x - (int)cfg_rx) * su; g->u1 = g->u0 + l->w * su;
+            g->v0 = s.v0 + ((int)l->y - (int)cfg_ry) * sv; g->v1 = g->v0 + l->h * sv;
+            for (u32 k = 0; k < st; k++) ((draw_t)(b + DRAW))(REF, l->rgb | (a << 24), p[0], p[1]);
+            continue;
+        }
         if (!(l->show & state)) continue;
         g->yoff = 0; g->w = l->w * kx; g->h = l->h * ky;
         g->u0 = s.u0 + ((int)l->x - (int)cfg_rx) * su; g->u1 = g->u0 + l->w * su;
