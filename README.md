@@ -150,3 +150,6 @@ PNGs listed in `assets/hud/hud.json` are drawn on the HUD, on foot and/or in veh
 
 ## Scope button icon
 The Scope button now uses its own crosshair (`assets/glyphs/scope_135.png`, white + alpha) instead of the stock Shoot crosshair; `scripts/patch_glyphs.py` writes it into `FE.amct`. The Shoot button is unchanged. Patch run checked; not tested on a device.
+
+## Fix: transparent HUD images drew as solid boxes, Scope only with a gun (3.0.5)
+The UI atlas keeps luminance close to alpha (stock art: transparent pixels are dark). `patch_glyphs.py` (Scope icon) and `patch_hud_images.py` wrote luminance 255 on every pixel, so the transparent part drew as a solid blue / navy box. They now write luminance = alpha. The Scope button is now drawn only while the local ped holds a gun (not unarmed, not weapon 3, 0xe, 0x14, knife 0x64: the same test `aim_hook` uses); otherwise aim is cleared. The luminance fix follows the stock atlas data; the button test was checked by emulating the new code. **Not tested on a device.**

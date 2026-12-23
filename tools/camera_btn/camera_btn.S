@@ -179,6 +179,43 @@ common:
     ldr s1, [sp, #32]
     mov w0, #0x1a4
     CALL 0x24f004
+    // ---- Scope is only shown while the local ped holds a gun (same weapon test as aim_hook); otherwise aim is cleared and nothing is drawn ----
+    movz x16, #0xeb70
+    movk x16, #0x2fa, lsl #16
+    ldrsw x8, [x27, x16]
+    movz x16, #0x2d40
+    movk x16, #0x2fb, lsl #16
+    add x10, x27, x16
+    add x10, x10, x8, lsl #8
+    ldrh w11, [x10, #0xc2]
+    mov w8, #0xffff
+    cmp w11, w8
+    b.ne 5f
+    ldrh w11, [x10, #0xc0]
+5:
+    tbnz w11, #15, 6f
+    movz x16, #0xed38
+    movk x16, #0x2fa, lsl #16
+    add x16, x27, x16
+    ldr x8, [x16, x11, lsl #3]
+    cbz x8, 6f
+    ldr w8, [x8, #1540]
+    cbz w8, 6f
+    cmp w8, #0x3
+    b.eq 6f
+    cmp w8, #0xe
+    b.eq 6f
+    cmp w8, #0x14
+    b.eq 6f
+    cmp w8, #0x64
+    b.ne 7f
+6:
+    movz x8, #0xe418
+    movk x8, #0x537, lsl #16
+    add x8, x27, x8
+    strb wzr, [x8]
+    b 9f
+7:
     // ---- Scope button: right of the camera button, own glyph 0x2a2 (stock Shoot crosshair rect, see patch_glyphs.py) ----
     mov w0, #0x2a2
     CALL 0x24f6b4

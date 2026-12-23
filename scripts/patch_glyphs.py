@@ -62,8 +62,9 @@ def main(apk):
     from PIL import Image
     icon = Image.open(PNG).convert('RGBA')
     assert icon.size == (w, h), 'scope_135.png must be 135 x 135'
-    img[y:y + h, x:x + w, 0] = 255
-    img[y:y + h, x:x + w, 1] = np.array(icon)[..., 3]
+    al = np.array(icon)[..., 3]
+    img[y:y + h, x:x + w, 0] = al        # luminance = alpha (like the stock art): transparent pixels must stay dark, 255 there showed as a solid box
+    img[y:y + h, x:x + w, 1] = al
     atlas = amct.encode(hd, img.tobytes()); amct.verify(atlas, img.tobytes())
     new = build_dat(dat)
     ent, _ = entries(new)

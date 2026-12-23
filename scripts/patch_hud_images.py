@@ -65,7 +65,7 @@ def main(base, split):
             h, w = mask.shape
             if x + w + 4 > fx + fw: x, y, rowh = fx, y + rowh, 0
             assert x + w + 4 <= fx + fw and y + h + 4 <= fy + fh, 'atlas area full: use smaller images or fewer colours'
-            img[y + 2:y + 2 + h, x + 2:x + 2 + w, 0] = 255
+            img[y + 2:y + 2 + h, x + 2:x + 2 + w, 0] = mask   # luminance = alpha (like the stock art): 255 on transparent pixels showed as a solid box
             img[y + 2:y + 2 + h, x + 2:x + 2 + w, 1] = mask
             table.append(struct.pack('<ffHHHHII', e['dx'], e['dy'], x + 2, y + 2, w, h, rgb, SHOW[e['show']]))
             x += w + 4; rowh = max(rowh, h + 4)
