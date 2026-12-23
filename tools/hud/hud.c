@@ -29,12 +29,7 @@ static void images(u32 col, float px, float py) {
             g->yoff = 0; g->w = p[2]; g->h = p[3];
             g->u0 = s.u0 + ((int)l->x - (int)cfg_rx) * su; g->u1 = g->u0 + l->w * su;
             g->v0 = s.v0 + ((int)l->y - (int)cfg_ry) * sv; g->v1 = g->v0 + l->h * sv;
-            u32 rgb = l->rgb;
-            if (st == 2) {                       /* DIAGNOSTIC: icon colour = last decision of aim_hook for the local player */
-                u32 c = *(volatile u8*)(b + SCOPE + 0x20);
-                rgb = c == 7 ? 0x0000FF00 : c == 6 ? 0x000080FF : c == 3 ? 0x0000FFFF : c == 5 ? 0x00FF0000 : c == 0 ? 0x000000FF : c == 1 ? 0x00FF00FF : rgb;
-            }
-            for (u32 k = 0; k < st; k++) ((draw_t)(b + DRAW))(REF, rgb | (a << 24), p[0], p[1]);
+            for (u32 k = 0; k < st; k++) ((draw_t)(b + DRAW))(REF, l->rgb | (a << 24), p[0], p[1]);
             continue;
         }
         if (!(l->show & state)) continue;
