@@ -99,6 +99,11 @@ def main(base, split):
     for site, hook, _c in SITES:
         M.put(d, site, M.bl_(site, at + sym[hook]))
     rezip(base, G.ATLAS, new); rezip(split, M.LIB, bytes(d))
+    # Originals travel inside base.apk untouched (unzip the .apks, then base.apk, to get them back): assets/p3patch/hud/
+    hd_dir = os.path.join(ROOT, 'assets', 'hud')
+    for e in cfg['images']:
+        rezip(base, 'assets/p3patch/hud/' + e['png'], open(os.path.join(hd_dir, e['png']), 'rb').read())
+    rezip(base, 'assets/p3patch/hud/hud.json', open(os.path.join(hd_dir, 'hud.json'), 'rb').read())
     print('patch_hud_images: %d image(s), %d colour layers' % (len(cfg['images']), len(table)))
 
 

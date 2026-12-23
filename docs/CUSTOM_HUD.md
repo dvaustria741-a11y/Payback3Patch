@@ -14,7 +14,12 @@
 
 `show: scope` is the Scope button icon (`scope.png`, white): it is drawn inside the button box that `camera_btn.S` computes, shown only while armed, and drawn twice while Scope is on. The stock glyph 0x2a2 stays in the atlas only to size the tap area.
 
+The Scope icon colour is its `rgb` in `hud.json` (`FFFFFF`). If it ever shows another colour, a debug tint is in `tools/hud/hud.c` (an older build had one: pink meant "aim hook entered").
+
 Remove the test badge by deleting its entry (`"images": []` turns the feature off).
+
+## Originals are kept in the .apks
+The build copies every PNG and `hud.json` from `assets/hud/` untouched into `base.apk` at `assets/p3patch/hud/`. Unzip the `.apks`, then `base.apk`, to get them back exactly as uploaded. The atlas only holds shrunk masks.
 
 ## Rules for colour
 - `FE.amct` is format 3: luminance + alpha only. **Never paste RGB art into it**, it turns grey.
