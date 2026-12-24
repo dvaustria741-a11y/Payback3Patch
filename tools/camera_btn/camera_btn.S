@@ -397,7 +397,6 @@ aim_hook:
     strb w12, [x11, #8]          // player slot, for the clear thunks
     mov w8, #1
     str x8, [sp, #104]
-    strb w8, [x29, #232]         // the caller's own fire byte ([sp,#104] there): the weapon update reads it again later as its fire argument
     mov w0, #7
     b 75f
 71:
