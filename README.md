@@ -151,10 +151,5 @@ PNGs listed in `assets/hud/hud.json` are drawn on the HUD, on foot and/or in veh
 ## Scope button icon
 The Scope button now uses its own crosshair (`assets/glyphs/scope_135.png`, white + alpha) instead of the stock Shoot crosshair; `scripts/patch_glyphs.py` writes it into `FE.amct`. The Shoot button is unchanged. Patch run checked; not tested on a device.
 
-## Fix: transparent HUD images drew as solid boxes, Scope only with a gun (3.0.5)
-The UI atlas keeps luminance close to alpha (stock art: transparent pixels are dark). `patch_glyphs.py` (Scope icon) and `patch_hud_images.py` wrote luminance 255 on every pixel, so the transparent part drew as a solid blue / navy box. They now write luminance = alpha. The Scope button is now drawn only while the local ped holds a gun (not unarmed, not weapon 3, 0xe, 0x14, knife 0x64: the same test `aim_hook` uses); otherwise aim is cleared. The luminance fix follows the stock atlas data; the button test was checked by emulating the new code. **Not tested on a device.**
-
-The temporary diagnostic icon colours are removed: the Scope icon is always white (brighter while on). aim_hook still records its last decision at SCOPE+0x20.
-
-## LOG button
-Under the pause button. Tap: record frame times to `Download/P3Lag_<time>.csv` (red = recording); tap again to stop. Code: `tools/hud/hud.c` (binary built with `zig cc`). `P3_HUD_IMAGES=0` removes it.
+## Fix: Scope icon colour, atlas is RGBA4444 (3.0.5)
+The UI atlas `FE.amct` is RGBA4444, not luminance + alpha (details and evidence in `docs/CUSTOM_HUD.md`). The old code wrote one byte into both halves of every 16-bit pixel, so the Scope icon got R=B high and G low: pink with green edges. `tools/atlas/rgba4444.py` now writes the pixels; the Scope icon and the HUD image feature use it, and HUD images are shown in their real colours. The LOG button (frame time recorder) is removed, the lag investigation is paused. Checked: atlas pixels decoded back after the patch (white, alpha only), a temporary red / green / blue test image, and an emulation of the on-foot hook chain (`tools/camera_btn/test_hooks.py`). **Not tested on a device.**

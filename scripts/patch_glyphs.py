@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Scope button icon: puts assets/glyphs/scope_135.png (white + alpha) in an empty area of the UI atlas FE.amct and adds
+"""Scope button icon: puts assets/glyphs/scope_135.png (white + alpha, written as RGBA4444) in an empty area of the UI atlas FE.amct and adds
 glyph 0x2a2 (empty in the stock FE.dat) pointing at it. The stock Shoot icon is not touched. P3_GLYPHS=0 disables.
 FE.dat layout (loader 0x247a74, v3.0.4): 0x313 entries of u16 w, u16 h; w == 0xffff is an alias; w,h >= 1 adds s8 offset, u16 x, u16 y."""
 import os, shutil, struct, subprocess, sys, tempfile, zipfile
@@ -15,7 +15,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', 'tools', 'atlas'))
-import amct
+import amct, rgba4444 as R4
 
 ATLAS = 'assets/Data/Additional/FE.amct'
 DAT = 'assets/Data/Additional/FE.dat'
@@ -56,16 +56,15 @@ def main(apk):
         ctype = z.getinfo(DAT).compress_type
     hd, raw = amct.decode(blob)
     assert (hd['fmt'], hd['w'], hd['h']) == (3, 2048, 2048), 'unexpected FE.amct layout'
-    img = np.frombuffer(raw, np.uint8).reshape(2048, 2048, 2).copy()
+    words = R4.atlas_view(raw)                  # the atlas is RGBA4444 (see tools/atlas/rgba4444.py), not luminance + alpha
     x, y, w, h = SCOPE
-    assert not img[y - 2:y + h + 2, x - 2:x + w + 2].any(), 'atlas area for the Scope icon is not empty'
+    assert not words[y - 2:y + h + 2, x - 2:x + w + 2].any(), 'atlas area for the Scope icon is not empty'
     from PIL import Image
     icon = Image.open(PNG).convert('RGBA')
     assert icon.size == (w, h), 'scope_135.png must be 135 x 135'
-    al = np.array(icon)[..., 3]
-    img[y:y + h, x:x + w, 0] = al        # luminance = alpha (like the stock art): transparent pixels must stay dark, 255 there showed as a solid box
-    img[y:y + h, x:x + w, 1] = al
-    atlas = amct.encode(hd, img.tobytes()); amct.verify(atlas, img.tobytes())
+    words[y:y + h, x:x + w] = R4.pack_mask(np.array(icon)[..., 3])     # white (R=G=B=15) + 4-bit alpha, tinted by the draw colour
+    raw2 = R4.to_bytes(words)
+    atlas = amct.encode(hd, raw2); amct.verify(atlas, raw2)
     new = build_dat(dat)
     ent, _ = entries(new)
     s, e = ent[SCOPE_ID]

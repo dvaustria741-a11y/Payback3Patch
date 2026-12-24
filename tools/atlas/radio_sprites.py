@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Radio panel sprites for the FE.amct UI atlas (luminance + alpha, white masks tinted by the draw colour).
+"""Radio panel sprites for the FE.amct UI atlas (white masks tinted by the draw colour; the atlas pixel format is RGBA4444, see rgba4444.py; [lum, alpha] below = only alpha is used).
 
 Built from assets/radio/panel.png (panel shape, header radio icon) and assets/radio/sheet.png (song rows, ON pill,
 transport and close glyphs). Everything is converted to a white mask with the source alpha so the game's vertex colour

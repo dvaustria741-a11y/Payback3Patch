@@ -3,7 +3,7 @@
 
 Header, 20 bytes: b'TCMA' (u32 0x414d4354), u32 0, u32 payload_len, u8 format, u8 b13, u8 b14, u8 b15, u16 width, u16 height.
 FE.amct: format 3, 2048x2048, payload = LZMA-alone stream (props, u32 dict, u64 size, data) that decodes to
-width*height*2 bytes = 8-bit luminance + 8-bit alpha per pixel, row-major, top row first.
+width*height*2 bytes, one little-endian u16 per pixel, row-major, top row first. The pixel is RGBA4444 (NOT luminance + alpha): see rgba4444.py.
 The game's streams use lc=5 lp=1 pb=1 which liblzma refuses, so decoding uses tools/atlas/lzd.c (compiled on demand);
 encoding uses lc=3 lp=0 pb=2 (the game's decoder takes the props from the stream).
 """

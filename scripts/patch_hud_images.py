@@ -13,29 +13,25 @@ import numpy as np
 from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.join(HERE, '..')
 sys.path[:0] = [HERE, os.path.join(ROOT, 'tools', 'atlas')]
-import amct, patch_glyphs as G, patch_menu as M
+import amct, rgba4444 as R4, patch_glyphs as G, patch_menu as M
 FREE = (0, 1690, 1187, 358)                    # empty atlas area (asserted below)
 SITES = ((0x201210, 'hook_a', 'cfg_prev_a'), (0x2011e4, 'hook_b', 'cfg_prev_b'))
-SHOW = dict(foot=1, vehicle=2, both=3, scope=4, log=5)   # scope: drawn in the Scope button box (see tools/hud/hud.c)
+SHOW = dict(foot=1, vehicle=2, both=3, scope=4)   # scope: drawn in the Scope button box (see tools/hud/hud.c)
 
 
-def layers(path, height, ncol, rgb=None):
+def layers(path, height, rgb=None, dither=False):
+    """Yields (uint16 RGBA4444 words, draw colour as abgr without alpha). See tools/atlas/rgba4444.py for the pixel format.
+    Default: the PNG as it is (true colour, 4 bits per channel), drawn with white so the vertex colour changes nothing.
+    rgb ('FFAA00'): the PNG's alpha only, drawn in that one flat colour (the colour comes from the vertex colour)."""
     im = Image.open(path).convert('RGBA')
     im = im.resize((max(1, round(im.width * height / im.height)), height), Image.LANCZOS)
-    a = np.array(im); solid = a[..., 3] > 8
-    assert solid.any(), path + ' is fully transparent'
-    if rgb is not None:                      # one flat colour, smooth edges from the alpha channel
-        v = int(rgb, 16); yield a[..., 3].copy(), (v >> 16 & 255) | (v & 0xff00) | (v & 255) << 16; return
-    q = Image.fromarray(a[..., :3][solid].reshape(-1, 1, 3)).quantize(ncol, dither=Image.Dither.NONE)
-    pal = np.array(q.getpalette()[:ncol * 3]).reshape(-1, 3)
-    idx = np.full(solid.shape, -1); idx[solid] = np.array(q).ravel()
-    order = sorted(set(idx[solid].tolist()), key=lambda i: -(idx == i).sum())   # biggest area drawn first
-    for n, i in enumerate(order):
-        own = idx == i; grow = own.copy()
-        grow[1:] |= own[:-1]; grow[:-1] |= own[1:]; grow[:, 1:] |= own[:, :-1]; grow[:, :-1] |= own[:, 1:]
-        mask = own | (grow & np.isin(idx, order[n + 1:]))                        # 1 px under later colours: no seams
-        r, g, b = (int(v) for v in pal[i])
-        yield np.where(mask, a[..., 3], 0).astype(np.uint8), r | g << 8 | b << 16
+    a = np.array(im)
+    assert (a[..., 3] > 8).any(), path + ' is fully transparent'
+    if rgb is not None:
+        v = int(rgb, 16)
+        yield R4.pack_mask(a[..., 3]), (v >> 16 & 255) | (v & 0xff00) | (v & 255) << 16
+    else:
+        yield R4.pack(a, dither), 0xFFFFFF
 
 
 def rezip(apk, name, data):
@@ -58,20 +54,20 @@ def main(base, split):
         blob = z.read(G.ATLAS); dat = z.read(G.DAT)
     hd, raw = amct.decode(blob)
     assert (hd['fmt'], hd['w'], hd['h']) == (3, 2048, 2048)
-    img = np.frombuffer(raw, np.uint8).reshape(2048, 2048, 2).copy()
+    words = R4.atlas_view(raw)
     fx, fy, fw, fh = FREE
-    assert not img[fy:fy + fh, fx:fx + fw].any(), 'free atlas area is not empty'
+    assert not words[fy:fy + fh, fx:fx + fw].any(), 'free atlas area is not empty'
     table, x, y, rowh = [], fx, fy, 0
     for e in cfg['images']:
-        for mask, rgb in layers(os.path.join(ROOT, 'assets', 'hud', e['png']), int(e['height']), int(e.get('colors', 4)), e.get('rgb')):
-            h, w = mask.shape
+        for lw, rgb in layers(os.path.join(ROOT, 'assets', 'hud', e['png']), int(e['height']), e.get('rgb'), bool(e.get('dither'))):
+            h, w = lw.shape
             if x + w + 4 > fx + fw: x, y, rowh = fx, y + rowh, 0
-            assert x + w + 4 <= fx + fw and y + h + 4 <= fy + fh, 'atlas area full: use smaller images or fewer colours'
-            img[y + 2:y + 2 + h, x + 2:x + 2 + w, 0] = mask   # luminance = alpha (like the stock art): 255 on transparent pixels showed as a solid box
-            img[y + 2:y + 2 + h, x + 2:x + 2 + w, 1] = mask
+            assert x + w + 4 <= fx + fw and y + h + 4 <= fy + fh, 'atlas area full: use smaller images'
+            words[y + 2:y + 2 + h, x + 2:x + 2 + w] = lw
             table.append(struct.pack('<ffHHHHII', e['dx'], e['dy'], x + 2, y + 2, w, h, rgb, SHOW[e['show']]))
             x += w + 4; rowh = max(rowh, h + 4)
-    new = amct.encode(hd, img.tobytes()); amct.verify(new, img.tobytes())
+    raw2 = R4.to_bytes(words)
+    new = amct.encode(hd, raw2); amct.verify(new, raw2)
     ent, _ = G.entries(dat); s, _e = ent[0x1a2]
     rw, rh, _o, rx, ry = struct.unpack_from('<HHbHH', dat, s)
 
