@@ -26,7 +26,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -124,3 +124,10 @@ jobs:
           name: Payback3-patched-signed
           path: out/*
           retention-days: 14
+
+      - name: Publish the signed .apks as a plain download
+        run: |
+          # Release "latest-build" always holds the newest signed .apks (no zip wrapper). It is NOT a base APK: never use it as release_tag.
+          gh release view latest-build >/dev/null 2>&1 || gh release create latest-build --prerelease --title "Latest build" --notes "placeholder"
+          gh release upload latest-build out/*.apks --clobber
+          gh release edit latest-build --notes "Signed .apks of main at ${GITHUB_SHA::7}, built $(date -u +%Y-%m-%d\ %H:%M) UTC. Replaced on every build. This is the patched game, not a base APK."
