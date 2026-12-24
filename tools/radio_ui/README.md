@@ -1,4 +1,4 @@
-# Radio panel (v3.0.4)
+# Radio panel (v3.0.5 addresses)
 
 `radio_ui.c` is the in-game radio panel. It is compiled for arm64 (freestanding, position independent) into
 `assets/radio_ui.bin` and injected by `scripts/patch_radio_ui.py`, so CI needs no cross compiler.

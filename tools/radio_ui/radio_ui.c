@@ -17,27 +17,27 @@ typedef int i32;
 typedef unsigned long u64;
 typedef unsigned char u8;
 
-#define HUD_FN 0x20bf7cu
-#define GAME_FN 0x325d54u
-#define A_PAUSE 0x2f52745u
-#define FILL_FN 0x2504a0u
-#define TEXT_FN 0x22d6bcu
-#define MEAS_FN 0x22cf0cu
-#define STOP_FN 0x1baf44u
-#define NEXT_FN 0x1c3580u
-#define CLICK_FN 0x1c91e0u
-#define A_TX 0x5d4760u
-#define A_TY 0x5d4764u
-#define A_RW 0x2ac3eb8u
-#define A_RH 0x2ac3ebcu
-#define A_NAMES 0x2d70820u
-#define A_COUNT 0x2d70b40u
-#define A_STATE 0x2d70b44u
-#define A_TRACK 0x2d70b60u
-#define A_POS 0x2d70ba8u
-#define A_STREAM 0x2d70810u
-#define A_NAMETIMER 0x2f426a4u
-#define A_ST 0x537c3d8u          /* patch_menu bss zero page (0x537bed8) + 0x500 */
+#define HUD_FN 0x20dbc4u
+#define GAME_FN 0x327dccu
+#define A_PAUSE 0x2f54645u
+#define FILL_FN 0x252138u
+#define TEXT_FN 0x22f308u
+#define MEAS_FN 0x22eb58u
+#define STOP_FN 0x1bc7b4u
+#define NEXT_FN 0x1c4df0u
+#define CLICK_FN 0x1caa50u
+#define A_TX 0x5d6570u
+#define A_TY 0x5d6574u
+#define A_RW 0x2ac5db8u
+#define A_RH 0x2ac5dbcu
+#define A_NAMES 0x2d72728u
+#define A_COUNT 0x2d72a48u
+#define A_STATE 0x2d72a4cu
+#define A_TRACK 0x2d72a68u
+#define A_POS 0x2d72ab0u
+#define A_STREAM 0x2d72718u
+#define A_NAMETIMER 0x2f445a4u
+#define A_ST 0x537e358u          /* patch_menu bss zero page (0x537bed8) + 0x500 */
 
 #define LAYER 0
 #define TXT_H 28.0f              /* assumed text height in design px, used to centre text vertically */
