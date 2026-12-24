@@ -274,25 +274,22 @@ common:
     ldr x8, [x8]
     str wzr, [x8]
 4:
-    // The icon is drawn by the HUD image system (tools/hud/hud.c, layer "scope"): publish state (1 shown, 2 shown and on), box x, y, w, h.
-    movz x8, #0xe480
-    movk x8, #0x537, lsl #16
-    add x8, x27, x8
+    // The icon is the game's own glyph 0x2a2 (our scope art in the UI atlas, see scripts/patch_glyphs.py); drawn twice while Scope is on.
+    ldr w1, [sp, #24]
     ldr s0, [sp, #56]
     ldr s1, [sp, #60]
-    ldr s2, [sp, #48]
-    ldr s3, [sp, #52]
-    stp s0, s1, [x8, #4]
-    stp s2, s3, [x8, #12]
-    movz x9, #0xe418
-    movk x9, #0x537, lsl #16
-    add x9, x27, x9
-    ldrb w10, [x9]
-    mov w11, #1
-    mov w12, #2
-    cmp w10, #0
-    csel w11, w12, w11, ne
-    str w11, [x8]
+    mov w0, #0x2a2
+    CALL 0x24f004
+    movz x8, #0xe418
+    movk x8, #0x537, lsl #16
+    add x8, x27, x8
+    ldrb w9, [x8]
+    cbz w9, 9f
+    ldr w1, [sp, #24]
+    ldr s0, [sp, #56]
+    ldr s1, [sp, #60]
+    mov w0, #0x2a2
+    CALL 0x24f004
 9:
     ldr x27, [sp, #16]
     ldp x29, x30, [sp], #64

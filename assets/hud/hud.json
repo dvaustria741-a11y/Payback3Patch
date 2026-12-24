@@ -1,12 +1,1 @@
-{
-  "images": [
-    {
-      "png": "scope.png",
-      "show": "scope",
-      "dx": 0,
-      "dy": 0,
-      "height": 256,
-      "rgb": "FFFFFF"
-    }
-  ]
-}
+{ "images": [] }

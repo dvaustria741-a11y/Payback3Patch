@@ -12,7 +12,7 @@
 | `colors` | number of flat colours (default 4). Gradients and photos get banded |
 | `rgb` | optional, hex such as `FFFFFF`: one flat colour with smooth edges from the PNG's alpha (no banding) |
 
-`show: scope` is the Scope button icon (`scope.png`, white): it is drawn inside the button box that `camera_btn.S` computes, shown only while armed, and drawn twice while Scope is on. The stock glyph 0x2a2 stays in the atlas only to size the tap area.
+The Scope button icon is the game glyph 0x2a2 (`assets/glyphs/scope_135.png`, written into the atlas by `scripts/patch_glyphs.py`), drawn by `camera_btn.S`; it is not a HUD image layer.
 
 The Scope icon colour is its `rgb` in `hud.json` (`FFFFFF`). If it ever shows another colour, a debug tint is in `tools/hud/hud.c` (an older build had one: pink meant "aim hook entered").
 
