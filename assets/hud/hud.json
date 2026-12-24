@@ -1,1 +1,12 @@
-{ "images": [] }
+{
+  "images": [
+    {
+      "png": "log.png",
+      "show": "log",
+      "dx": 0,
+      "dy": 1.6,
+      "height": 128,
+      "rgb": "FFFFFF"
+    }
+  ]
+}

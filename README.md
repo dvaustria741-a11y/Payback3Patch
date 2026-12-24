@@ -155,3 +155,6 @@ The Scope button now uses its own crosshair (`assets/glyphs/scope_135.png`, whit
 The UI atlas keeps luminance close to alpha (stock art: transparent pixels are dark). `patch_glyphs.py` (Scope icon) and `patch_hud_images.py` wrote luminance 255 on every pixel, so the transparent part drew as a solid blue / navy box. They now write luminance = alpha. The Scope button is now drawn only while the local ped holds a gun (not unarmed, not weapon 3, 0xe, 0x14, knife 0x64: the same test `aim_hook` uses); otherwise aim is cleared. The luminance fix follows the stock atlas data; the button test was checked by emulating the new code. **Not tested on a device.**
 
 The temporary diagnostic icon colours are removed: the Scope icon is always white (brighter while on). aim_hook still records its last decision at SCOPE+0x20.
+
+## LOG button
+Under the pause button. Tap: record frame times to `Download/P3Lag_<time>.csv` (red = recording); tap again to stop. Code: `tools/hud/hud.c` (binary built with `zig cc`). `P3_HUD_IMAGES=0` removes it.
