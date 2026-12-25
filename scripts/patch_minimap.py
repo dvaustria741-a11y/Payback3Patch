@@ -18,9 +18,10 @@ N_SITE = 0x2025b0
 RAD_SITES = (0x1feffc, 0x1ff02c)
 GUARDS = {0x1fed40: 0x940edbb0, 0x1fed60: 0x940edba8, 0x2025b0: 0x940ecd94, 0x1feffc: 0xbd0083e1, 0x1ff02c: 0xbd0083e1,
           0x1fed8c: 0x528fefe1, 0x1fed90: 0x528fefe2, 0x1fed94: 0x528fefe3, 0x1fed9c: 0x72bfefe1, 0x1feda0: 0x72bfefe2, 0x1feda4: 0x72bfefe3,
-          0x24f004: 0xFC190FEE, 0x24f6b4: 0x2F00E400}
+          0x2003bc: 0x0b0d0195, 0x2003dc: 0x32081d95, 0x24f004: 0xFC190FEE, 0x24f6b4: 0x2F00E400}
 PROBE = {0x1fed8c: 0x52801fe1, 0x1fed90: 0x52801fe2, 0x1fed94: 0x52801fe3,        # mov wN,#0x00ff
-         0x1fed9c: 0x72bfffe1, 0x1feda0: 0x72bfffe2, 0x1feda4: 0x72bfffe3}        # movk wN,#0xffff,lsl #16  -> 0xffff00ff (magenta)
+         0x1fed9c: 0x72bfffe1, 0x1feda0: 0x72bfffe2, 0x1feda4: 0x72bfffe3,
+         0x2003bc: 0x32089ff5, 0x2003dc: 0x32089ff5}      # polylines (turf lines, police circle): mov w21,#0xff00ff00 = bright green        # movk wN,#0xffff,lsl #16  -> 0xffff00ff (magenta)
 CAVE_LIMIT = 0x9000
 
 
@@ -43,7 +44,7 @@ def patch_so(data):
     for s in FAN_SITES: put(d, s, bl_(s, at + sym['hook_fan']))
     put(d, N_SITE, bl_(N_SITE, at + sym['hook_n']))
     for s in RAD_SITES: put(d, s, bl_(s, at + sym['hook_rad']))
-    if os.environ.get('P3_MINIMAP_PROBE', '0') == '1':
+    if os.environ.get('P3_MINIMAP_PROBE', '1') == '1':  # TEMP diagnostic: default ON, set back to '0' after the test
         for a, v in PROBE.items(): put(d, a, v)
     return bytes(d)
 
