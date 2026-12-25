@@ -2,14 +2,14 @@
 """Unicorn test of the player-object dump (tools/hud/hud.c diag_frame) on the patched libpayback3.so (v3.0.5).
 usage: test_diag.py split_config.arm64_v8a.apk
 Stubs: clock 0x5b5650, fopen 0x5b57e0, fwrite 0x5b5a70, fflush 0x5b5b00, fclose 0x5b5800, glyph draw/size/tap/sound as in tools/camera_btn/test_hooks.py.
-Checks: one 16 + 4096 byte record per 2 s, taken from the player pointer at 0x300aac0, nothing while the pointer is 0, file closed after 60 records."""
+Checks: one 16 + 4096 byte record per 2 s, taken from the local ped (slot 0x2faeb70, table 0x2fb2d40, ped pointers 0x2faed38 as in the Scope code), nothing while the ped pointer is 0, file closed after 60 records."""
 import os, struct, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'camera_btn'))
 import test_hooks as T
 from unicorn import *
 from unicorn.arm64_const import *
 CLOCK, FOPEN, FWRITE, FFLUSH, FCLOSE = 0x5b5650, 0x5b57e0, 0x5b5a70, 0x5b5b00, 0x5b5800
-PLAYER_PTR, OBJ = 0x300aac0, 0x6002000
+PEDS_TAB, OBJ = 0x2faed38 + 5 * 8, 0x6002000
 
 
 def main(path):
@@ -42,7 +42,7 @@ def main(path):
         uc.emu_start(target, 0x7ff0000, count=20000)
     frame(); frame()
     if st['writes']: ok = False; print('FAIL: wrote with a null player pointer')
-    uc.mem_write(PLAYER_PTR, struct.pack('<Q', OBJ))
+    uc.mem_write(PEDS_TAB, struct.pack('<Q', OBJ))
     frame(); frame()
     if len(st['writes']) != 2 or st['path'] != '/storage/emulated/0/Download/P3Obj.bin': ok = False; print('FAIL: first record', len(st['writes']), st['path'])
     else:

@@ -55,9 +55,11 @@ def run(path, weapon, colour=0xE6FFFFFF):
             uc.reg_write(UC_ARM64_REG_Q0, struct.unpack('<I', struct.pack('<f', 100.0))[0]); uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_LR))
         elif addr == TAP:
             uc.reg_write(UC_ARM64_REG_X0, 0); uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_LR))
+        elif addr in (0x5b5650, 0x5b57e0, 0x5b5a70, 0x5b5b00, 0x5b5800):   # diag dump libc stubs (clock, fopen, fwrite, fflush, fclose)
+            uc_.reg_write(UC_ARM64_REG_X0, 0); uc_.reg_write(UC_ARM64_REG_PC, uc_.reg_read(UC_ARM64_REG_LR))
         elif addr == SND:
             uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_LR))
-    for a in (DRAW, GW, GH, TAP, SND): uc.hook_add(UC_HOOK_CODE, hook, None, a, a)
+    for a in (DRAW, GW, GH, TAP, SND, 0x5b5650, 0x5b57e0, 0x5b5a70, 0x5b5b00, 0x5b5800): uc.hook_add(UC_HOOK_CODE, hook, None, a, a)
     uc.reg_write(UC_ARM64_REG_SP, 0x7ff8000); uc.reg_write(UC_ARM64_REG_LR, 0x7ff0000)
     uc.reg_write(UC_ARM64_REG_X0, 0x1a2); uc.reg_write(UC_ARM64_REG_X1, colour)
     uc.reg_write(UC_ARM64_REG_Q0, struct.unpack('<I', struct.pack('<f', 300.0))[0]); uc.reg_write(UC_ARM64_REG_Q1, struct.unpack('<I', struct.pack('<f', 80.0))[0])

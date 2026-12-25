@@ -14,7 +14,9 @@ const volatile u32 cfg_rx = 0, cfg_ry = 0, cfg_rw = 0, cfg_rh = 0;              
 #define IN_VEHICLE 0x537e3d8ul /* flag kept by patch_camera_btn.py */
 #define SCOPE 0x537e480ul /* u32 state (0 hidden, 1 shown, 2 on), f32 x, y, w, h: written by tools/camera_btn/camera_btn.S */
 #define REF 0x1a2
-#define PLAYER_PTR 0x300aac0ul /* u64 pointer to the local player object (read in the player update at 0x2d6318) */
+#define SLOT 0x2faeb70ul /* i32 local slot */
+#define PEDTAB 0x2fb2d40ul /* 256 byte entries, u16 ped id at +0xc2 (or +0xc0 when +0xc2 is 0xffff) */
+#define PEDS 0x2faed38ul /* ped pointers by id (same lookup as the Scope code in camera_btn.S) */
 #define DIAG 0x537ec58ul /* unused zero-initialised words in the patch_menu .bss page */
 #define P_CLOCK 0x5b5650ul
 #define P_FOPEN 0x5b57e0ul
@@ -32,7 +34,12 @@ static inline u64 base(void) { u64 p; __asm__("adr %0, cfg_vaddr" : "=r"(p)); re
 static u64 now_us(void) { Time t; FN(int (*)(int, Time*), P_CLOCK)(1, &t); return (u64)t.sec * 1000000 + t.nsec / 1000; }
 static void diag_frame(void) {
     Diag* g = (Diag*)(base() + DIAG); if (g->n >= MAXSNAP) return;
-    u64 p = *(volatile u64*)(base() + PLAYER_PTR);
+    u64 b = base(); long slot = *(volatile int*)(b + SLOT);
+    if (slot < 0 || slot > 15) return;
+    const u8* e = (const u8*)(b + PEDTAB + slot * 256);
+    u32 id = *(const u16*)(e + 0xc2); if (id == 0xffff) id = *(const u16*)(e + 0xc0);
+    if (id & 0x8000) return;
+    u64 p = *(volatile u64*)(b + PEDS + id * 8);
     if (!p || (p & 7)) return;
     u64 t = now_us();
     if (!g->start) g->start = g->last = t;
