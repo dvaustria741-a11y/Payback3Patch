@@ -107,6 +107,10 @@ python3 "$ROOT/scripts/patch_minimap.py" "$WORK/stage/split_config.arm64_v8a.apk
 python3 "$ROOT/scripts/patch_licm.py" "$WORK/stage/base.apk" "$WORK/stage/split_config.arm64_v8a.apk"
 python3 "$ROOT/scripts/patch_fogskip.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
+# Coverage probe (temporary, for finding the car-hit ragdoll code): counts physics/character function calls and writes
+# /storage/emulated/0/Download/P3Probe.bin (tools/probe/diff_probe.py compares two files). Appends to the patch_menu cave. P3_PROBE=0 disables.
+python3 "$ROOT/scripts/patch_probe.py" "$WORK/stage/split_config.arm64_v8a.apk"
+
 # Smaller install: deflate classes*.dex (stock stores them uncompressed, 17 MB -> ~7 MB). P3_COMPRESS_DEX=0 disables.
 if [ "${P3_COMPRESS_DEX:-1}" != "0" ]; then python3 "$ROOT/scripts/compress_dex.py" "$WORK/stage/base.apk" "$WORK/stage/split_gpdeku.apk"; fi
 
