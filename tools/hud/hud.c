@@ -18,20 +18,19 @@ const volatile u32 cfg_rx = 0, cfg_ry = 0, cfg_rw = 0, cfg_rh = 0;              
 #define PEDTAB 0x2fb2d40ul /* 256 byte entries, u16 ped id at +0xc2 (or +0xc0 when +0xc2 is 0xffff) */
 #define PEDS 0x2faed38ul /* ped pointers by id (same lookup as the Scope code in camera_btn.S) */
 #define DIAG 0x537ec58ul /* unused zero-initialised words in the patch_menu .bss page */
-#define P_CLOCK 0x5b5650ul
-#define P_FOPEN 0x5b57e0ul
-#define P_FCLOSE 0x5b5800ul
-#define P_FWRITE 0x5b5a70ul
-#define P_FFLUSH 0x5b5b00ul
 #define DUMP 0x1000
 #define MAXSNAP 60
 typedef struct { long sec, nsec; } Time;
-typedef struct { u64 last, start; void* file; u32 n; u32 pad; } Diag;
-#define FN(type, addr) ((type)(base() + (addr)))
+typedef struct { u64 last, start; long fd; u32 n; u32 pad; } Diag;
 
 static inline u64 base(void) { u64 p; __asm__("adr %0, cfg_vaddr" : "=r"(p)); return p - cfg_vaddr; }
 
-static u64 now_us(void) { Time t; FN(int (*)(int, Time*), P_CLOCK)(1, &t); return (u64)t.sec * 1000000 + t.nsec / 1000; }
+static long sys(long n, long a, long b, long c, long d) {
+    register long x8 __asm__("x8") = n, x0 __asm__("x0") = a, x1 __asm__("x1") = b, x2 __asm__("x2") = c, x3 __asm__("x3") = d;
+    __asm__ volatile("svc 0" : "+r"(x0) : "r"(x8), "r"(x1), "r"(x2), "r"(x3) : "memory", "cc");
+    return x0;
+}
+static u64 now_us(void) { Time t; sys(113, 1, (long)&t, 0, 0); return (u64)t.sec * 1000000 + t.nsec / 1000; }
 static void diag_frame(void) {
     Diag* g = (Diag*)(base() + DIAG); if (g->n >= MAXSNAP) return;
     u64 b = base(); long slot = *(volatile int*)(b + SLOT);
@@ -40,17 +39,16 @@ static void diag_frame(void) {
     u32 id = *(const u16*)(e + 0xc2); if (id == 0xffff) id = *(const u16*)(e + 0xc0);
     if (id & 0x8000) return;
     u64 p = *(volatile u64*)(b + PEDS + id * 8);
-    if (!p || (p & 7)) return;
+    if (p < 0x10000 || (p & 7) || (p >> 47)) return;
     u64 t = now_us();
     if (!g->start) g->start = g->last = t;
     if (t - g->last < 2000000 && g->n) return;
-    if (!g->file) { g->file = FN(void* (*)(const char*, const char*), P_FOPEN)("/storage/emulated/0/Download/P3Obj.bin", "wb"); if (!g->file) { g->n = MAXSNAP; return; } }
+    if (!g->fd) { long fd = sys(56, -100, (long)"/storage/emulated/0/Download/P3Obj.bin", 0x241, 0644); if (fd < 0) { g->n = MAXSNAP; return; } g->fd = fd; }
+    g->last = t;
+    if (sys(64, g->fd, (long)p, DUMP, 0) != DUMP) { g->n++; return; }
     u64 hdr[2] = { (t - g->start) / 1000, p };
-    FN(u64 (*)(const void*, u64, u64, void*), P_FWRITE)(hdr, 8, 2, g->file);
-    FN(u64 (*)(const void*, u64, u64, void*), P_FWRITE)((const void*)p, 1, DUMP, g->file);
-    FN(int (*)(void*), P_FFLUSH)(g->file);
-    g->last = t; g->n++;
-    if (g->n >= MAXSNAP) FN(int (*)(void*), P_FCLOSE)(g->file);
+    sys(64, g->fd, (long)hdr, 16, 0);
+    if (++g->n >= MAXSNAP) sys(57, g->fd, 0, 0, 0);
 }
 static void images(u32 col, float px, float py) {
     diag_frame();
