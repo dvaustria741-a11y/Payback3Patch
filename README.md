@@ -156,6 +156,6 @@ The UI atlas `FE.amct` is RGBA4444, not luminance + alpha (details and evidence 
 
 ### Health bar
 A thin bar with a heart disc under the minimap (art from `assets/hud/src/bars_sheet.png`, cut by `tools/hud/make_health_art.py`), fill colour `#E58AA5`. The game has no health bar of its own.
-- Health is the `int16` at `+0x600` of the local ped (100 = full); the ped is found like the Scope code does it: slot `0x2faeb70`, table `0x2fb2d40`, ped pointers `0x2faed38`.
+- Health is the `int16` at `+0x600` of the local ped (full value is not fixed: spawn gives 125 through `0x38baec`, other spawn branches 100 or 800, so the bar divides by the highest value seen on that ped, minimum 100); the ped is found like the Scope code does it: slot `0x2faeb70`, table `0x2fb2d40`, ped pointers `0x2faed38`.
 - The bar shows when health changes (damage or healing), stays fully visible for 3 s, then fades out over 1.5 s. Nothing is drawn without a local ped.
 - `tools/hud/hud.c` layers `health_fill` (5, cropped to the health fraction) and `health_frame` (6); position and size are in `assets/hud/hud.json` (`dx`/`dy` in pause-button sizes, `height` in px). Test: `python3 tools/hud/test_health.py <split_config.arm64_v8a.apk>`.

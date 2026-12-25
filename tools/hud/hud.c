@@ -19,11 +19,11 @@ const volatile u32 cfg_rx = 0, cfg_ry = 0, cfg_rw = 0, cfg_rh = 0;              
 #define PEDS 0x2faed38ul /* ped pointers by id (same lookup as the Scope code in camera_btn.S) */
 #define HP 0x537ec58ul /* unused zero-initialised words in the patch_menu .bss page: Health state */
 #define HP_OFF 0x600 /* i16 health of a ped, 100 = full (watched: 100 for most peds, 62 for a hurt one) */
-#define HP_MAX 100
+#define HP_MAX 100 /* floor of the bar's full value; the real full value is the highest health seen on this ped (spawn health is 125 via 0x38baec, 100 on one branch at 0x3512a0, 800 on another at 0x2fc4ec) */
 #define HOLD_US 3000000ul /* the bar stays fully visible this long after health changed, then fades out over FADE_US */
 #define FADE_US 1500000ul
 typedef struct { long sec, nsec; } Time;
-typedef struct { u64 changed; int last; int pad; } Health;
+typedef struct { u64 changed; int last; int pad; u64 ped; int max; int pad2; } Health;   /* 32 bytes at HP */
 
 static inline u64 base(void) { u64 p; __asm__("adr %0, cfg_vaddr" : "=r"(p)); return p - cfg_vaddr; }
 
@@ -42,10 +42,12 @@ static int health(float* frac, float* fade) {
     if (id & 0x8000) return 0;
     u64 p = *(volatile u64*)(b + PEDS + id * 8);
     if (p < 0x10000 || (p & 7) || (p >> 47)) return 0;
-    int h = *(volatile short*)(p + HP_OFF); if (h < 0) h = 0; if (h > HP_MAX) h = HP_MAX;
+    int h = *(volatile short*)(p + HP_OFF); if (h < 0) h = 0;
     Health* s = (Health*)(b + HP); u64 t = now_us();
+    if (s->ped != p) { s->ped = p; s->max = HP_MAX; s->last = 0; }
+    if (h > s->max) s->max = h;
     if (!s->last) { s->last = h + 1; s->changed = 0; } else if (s->last != h + 1) { s->last = h + 1; s->changed = t; }
-    *frac = (float)h / HP_MAX; *fade = 1.0f;   /* TEST: always visible, to see where the bar sits and which value it reads */
+    *frac = (float)h / s->max; *fade = 1.0f;   /* TEST: always visible, to see where the bar sits and which value it reads */
     return 1;
 }
 static void images(u32 col, float px, float py) {
