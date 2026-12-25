@@ -47,7 +47,7 @@ static int health(float* frac, float* fade) {
     if (s->ped != p) { s->ped = p; s->max = HP_MAX; s->last = 0; }
     if (h > s->max) s->max = h;
     if (!s->last) { s->last = h + 1; s->changed = 0; } else if (s->last != h + 1) { s->last = h + 1; s->changed = t; }
-    *frac = (float)h / s->max; *fade = 1.0f;   /* TEST: always visible, to see where the bar sits and which value it reads */
+    *frac = (float)h / s->max; *fade = 1.0f;   /* always visible (the hold/fade timing below is unused on purpose) */
     return 1;
 }
 static void images(u32 col, float px, float py) {
