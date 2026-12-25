@@ -6,7 +6,7 @@ The stock minimap is a 64 segment triangle fan drawn by the big HUD function (0x
   0x1fed40 / 0x1fed60  `bl sincosf` (rim point of the fan, once for the next and once for this angle) -> bl hook_fan (rounded rectangle point)
   0x2025b0             `bl sincosf` that places the "N" badge (glyph 0x169) on the rim                   -> bl hook_n (fixed at the top-right corner)
   0x1feffc / 0x1ff02c  `str s1,[sp,#0x80]` (radius the map icons are clamped to)                         -> bl hook_rad (a bit smaller, icons stay inside)
-P3_MINIMAP_PROBE=1 (default while the clipping of the map layers is being checked): the fan is drawn in magenta instead of grey."""
+P3_MINIMAP_PROBE=1 (off by default): the fan is drawn in magenta instead of grey."""
 import hashlib, json, os, struct, sys, zipfile
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import patch_menu as M
@@ -43,7 +43,7 @@ def patch_so(data):
     for s in FAN_SITES: put(d, s, bl_(s, at + sym['hook_fan']))
     put(d, N_SITE, bl_(N_SITE, at + sym['hook_n']))
     for s in RAD_SITES: put(d, s, bl_(s, at + sym['hook_rad']))
-    if os.environ.get('P3_MINIMAP_PROBE', '1') != '0':
+    if os.environ.get('P3_MINIMAP_PROBE', '0') == '1':
         for a, v in PROBE.items(): put(d, a, v)
     return bytes(d)
 

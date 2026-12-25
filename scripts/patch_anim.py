@@ -25,7 +25,7 @@ CUSTOM = [int(x) for x in os.environ.get('P3_ANIM_FEMALE_CLIPS', '1,2,3,4,6,29' 
 RUNJUMP = os.environ.get('P3_RUNJUMP', '1') != '0'
 KNIFE = os.environ.get('P3_KNIFE', '1') != '0'
 KNIFE_FRAMES = {50: 29}   # stock frame counts of the knife slots in v3.0.4; anything else = different build, do not touch
-RUN_CLIP = int(os.environ.get('P3_RUN_JUMP_CLIP', '10'))   # slot that holds the GTA V style moving-jump clip (patch_jump.py picks it). NOT 56-58: those are the per-weapon-state clips (57 = assault rifle fire layer), overwriting them glitched shooting
+RUN_CLIP = int(os.environ.get('P3_RUN_JUMP_CLIP', '35'))   # slot that holds the GTA V style moving-jump clip (patch_jump.py picks it). NOT 10-28: those are the seated vehicle poses (slot 10 is the car seat, the passenger played the jump when it was overwritten). NOT 56-58: those are the per-weapon-state clips (57 = assault rifle fire layer), overwriting them glitched shooting
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 def unpack(raw):
@@ -74,7 +74,7 @@ def main(apk):
         print('patch_anim: custom jump (clip 29) applied')
     if RUNJUMP and not JUMP:
         run = open(os.path.join(HERE, '..', 'assets', 'jump_run.bin'), 'rb').read()
-        assert RUN_CLIP not in range(56, 59) and RUN_CLIP != 29, 'slot %d is used by weapon/jump logic' % RUN_CLIP
+        assert RUN_CLIP not in range(56, 59) and RUN_CLIP != 29 and not 10 <= RUN_CLIP <= 28, 'slot %d is used by weapon/jump logic' % RUN_CLIP
         o, sz, f, r = cm[RUN_CLIP]
         nf = struct.unpack('<H', run[:2])[0]
         assert len(run) == 4 + 396 * nf, 'run-jump clip is malformed'   # slot may hold a different frame count: the file stores per-clip sizes

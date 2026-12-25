@@ -52,6 +52,8 @@ python3 "$ROOT/scripts/patch_shaders.py" "$WORK/stage/base.apk"
 
 # Own Shoot button glyph in the UI atlas (FE.amct), same size as the stock glyph. P3_GLYPHS=0 disables.
 python3 "$ROOT/scripts/patch_glyphs.py" "$WORK/stage/base.apk"
+# Minimap frame: glyph 1 (the ring) redrawn as the rounded rectangle of patch_minimap.py. P3_MINIMAP=0 disables.
+python3 "$ROOT/scripts/patch_minimap_ring.py" "$WORK/stage/base.apk"
 
 # Custom male player-character animations (from the AdarshMPro mod). P3_ANIM=0 disables.
 python3 "$ROOT/scripts/patch_anim.py" "$WORK/stage/base.apk"

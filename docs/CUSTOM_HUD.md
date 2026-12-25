@@ -58,4 +58,7 @@ The patch redirects the two `sincosf` calls of that loop (0x1fed40, 0x1fed60) to
 for the same angle (as a fraction of R; constants KX/KY/KR in minimap.c), so nothing else has to change. Same trick for the "N" badge (glyph 0x169,
 `sincosf` at 0x2025b0 -> `hook_n`, fixed at the top-right corner) and the radius the icons are clamped to (0x1feffc / 0x1ff02c -> `hook_rad`).
 Rebuild the blob: `python3 -m pip install ziglang pyelftools; python3 tools/minimap/build.py`. Test: `python3 tools/minimap/test_minimap.py <split_config.arm64_v8a.apk>` (runs the game's own loop in unicorn).
-`P3_MINIMAP=0` disables the patch. `P3_MINIMAP_PROBE=1` (default for now) draws the fan in magenta to check how the map layers are clipped.
+`P3_MINIMAP=0` disables the patch. `P3_MINIMAP_PROBE=1` (off by default) draws the fan in magenta to check how the map layers are clipped.
+
+### The frame (ring)
+The outline is glyph 1 (400 x 400 px at atlas 362,1), drawn only in the minimap code (`0x20100c` via `0x24b4a4`, `0x2010b8` via `0x24f004`; the other uses of glyph 1 only read its size). `scripts/patch_minimap_ring.py` rewrites its pixels as a rounded rectangle ring with the same KX / KY / KR and R = 175.5 glyph px as the fan (preview: `tools/minimap/ring_preview.png`). Glyph id, size and draw code are unchanged.
