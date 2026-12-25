@@ -1,4 +1,19 @@
 {
-  "images": [],
-  "diag": true
+  "images": [
+    {
+      "png": "health_fill.png",
+      "height": 16,
+      "dx": 1.327,
+      "dy": 4.3,
+      "show": "health_fill",
+      "rgb": "E58AA5"
+    },
+    {
+      "png": "health_frame.png",
+      "height": 36,
+      "dx": 0.85,
+      "dy": 4.2,
+      "show": "health_frame"
+    }
+  ]
 }

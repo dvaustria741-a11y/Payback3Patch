@@ -62,3 +62,6 @@ Rebuild the blob: `python3 -m pip install ziglang pyelftools; python3 tools/mini
 
 ### The frame (ring)
 The outline is glyph 1 (400 x 400 px at atlas 362,1), drawn only in the minimap code (`0x20100c` via `0x24b4a4`, `0x2010b8` via `0x24f004`; the other uses of glyph 1 only read its size). `scripts/patch_minimap_ring.py` rewrites its pixels as a rounded rectangle ring with the same KX / KY / KR and R = 175.5 glyph px as the fan (preview: `tools/minimap/ring_preview.png`). Glyph id, size and draw code are unchanged.
+
+## Health bar layers
+`show` `health_fill` (tinted mask, cropped to the health fraction) and `health_frame` (true colour) are drawn only while the local ped's health changed within the last 4.5 s (3 s full, then a fade). Draw the fill first, the frame over it. See README "Health bar".

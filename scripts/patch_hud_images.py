@@ -16,7 +16,7 @@ sys.path[:0] = [HERE, os.path.join(ROOT, 'tools', 'atlas')]
 import amct, rgba4444 as R4, patch_glyphs as G, patch_menu as M
 FREE = (0, 1690, 1187, 358)                    # empty atlas area (asserted below)
 SITES = ((0x201210, 'hook_a', 'cfg_prev_a'), (0x2011e4, 'hook_b', 'cfg_prev_b'))
-SHOW = dict(foot=1, vehicle=2, both=3, scope=4)   # scope: drawn in the Scope button box (see tools/hud/hud.c)
+SHOW = dict(foot=1, vehicle=2, both=3, scope=4, health_fill=5, health_frame=6)   # scope: drawn in the Scope button box (see tools/hud/hud.c)
 
 
 def layers(path, height, rgb=None, dither=False):
@@ -48,7 +48,7 @@ def bl_target(d, a):
 
 def main(base, split):
     cfg = json.load(open(os.path.join(ROOT, 'assets', 'hud', 'hud.json')))
-    if os.environ.get('P3_HUD_IMAGES', '1') == '0' or not (cfg['images'] or cfg.get('diag')):
+    if os.environ.get('P3_HUD_IMAGES', '1') == '0' or not cfg['images']:
         print('patch_hud_images: nothing to do'); return
     with zipfile.ZipFile(base) as z:
         blob = z.read(G.ATLAS); dat = z.read(G.DAT)
