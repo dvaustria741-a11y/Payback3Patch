@@ -2,17 +2,17 @@
   "images": [
     {
       "png": "health_fill.png",
-      "height": 16,
-      "dx": 1.327,
-      "dy": 4.245,
+      "height": 19,
+      "dx": 1.33,
+      "dy": 3.39,
       "show": "health_fill",
       "rgb": "E58AA5"
     },
     {
       "png": "health_frame.png",
-      "height": 36,
-      "dx": 0.85,
-      "dy": 4.2,
+      "height": 51,
+      "dx": 0.78,
+      "dy": 3.23,
       "show": "health_frame"
     }
   ]
