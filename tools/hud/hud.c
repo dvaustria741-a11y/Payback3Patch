@@ -45,9 +45,7 @@ static int health(float* frac, float* fade) {
     int h = *(volatile short*)(p + HP_OFF); if (h < 0) h = 0; if (h > HP_MAX) h = HP_MAX;
     Health* s = (Health*)(b + HP); u64 t = now_us();
     if (!s->last) { s->last = h + 1; s->changed = 0; } else if (s->last != h + 1) { s->last = h + 1; s->changed = t; }
-    if (!s->changed) return 0;
-    u64 dt = t - s->changed; if (dt >= HOLD_US + FADE_US) return 0;
-    *frac = (float)h / HP_MAX; *fade = dt < HOLD_US ? 1.0f : 1.0f - (float)(dt - HOLD_US) / FADE_US;
+    *frac = (float)h / HP_MAX; *fade = 1.0f;   /* TEST: always visible, to see where the bar sits and which value it reads */
     return 1;
 }
 static void images(u32 col, float px, float py) {
