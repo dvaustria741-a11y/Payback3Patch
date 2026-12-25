@@ -96,6 +96,10 @@ python3 "$ROOT/scripts/patch_jump.py" "$WORK/stage/split_config.arm64_v8a.apk"
 # patch_menu.py and before patch_licm.py. P3_KNIFE=0 disables.
 python3 "$ROOT/scripts/patch_knife.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
+# Minimap in the GTA 6 style (rounded rectangle, N badge in the corner; tools/minimap/minimap.c, docs/CUSTOM_HUD.md). Appends to the patch_menu cave, so it runs after patch_menu.py
+# and before patch_licm.py. P3_MINIMAP=0 disables.
+python3 "$ROOT/scripts/patch_minimap.py" "$WORK/stage/split_config.arm64_v8a.apk"
+
 # FPS BOOST data (v3.0.4 only): replacement shader modules (fewer cloud march steps + loop-invariant hoisting) appended to the end of the patch_menu cave, so it
 # must run last of the lib patches and after patch_shaders.py (it reads the final Shaders.pack). Needs spirv-tools. P3_LICM=0 disables (also removes the row).
 python3 "$ROOT/scripts/patch_licm.py" "$WORK/stage/base.apk" "$WORK/stage/split_config.arm64_v8a.apk"

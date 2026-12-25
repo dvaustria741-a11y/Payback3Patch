@@ -49,3 +49,13 @@ Images only, no tap. For a button, copy the tap test in `tools/camera_btn/camera
 
 ## Rules for AI agents
 Read offsets from the real game files, never guess. Do not say it works until the owner has tested it.
+
+## Minimap shape (GTA 6 style): tools/minimap/, scripts/patch_minimap.py
+
+The minimap is not an image: the big HUD function (0x1fe300..0x205800) draws it as a 64 segment triangle fan (colour layer 0, `0x24d6e4`)
+with the map tiles on top, rim point = centre + R * (x, y) where (x, y) comes from `sincosf(angle)` (0x5b5c00).
+The patch redirects the two `sincosf` calls of that loop (0x1fed40, 0x1fed60) to `hook_fan`, which returns the point of a rounded rectangle
+for the same angle (as a fraction of R; constants KX/KY/KR in minimap.c), so nothing else has to change. Same trick for the "N" badge (glyph 0x169,
+`sincosf` at 0x2025b0 -> `hook_n`, fixed at the top-right corner) and the radius the icons are clamped to (0x1feffc / 0x1ff02c -> `hook_rad`).
+Rebuild the blob: `python3 -m pip install ziglang pyelftools; python3 tools/minimap/build.py`. Test: `python3 tools/minimap/test_minimap.py <split_config.arm64_v8a.apk>` (runs the game's own loop in unicorn).
+`P3_MINIMAP=0` disables the patch. `P3_MINIMAP_PROBE=1` (default for now) draws the fan in magenta to check how the map layers are clipped.
