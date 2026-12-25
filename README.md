@@ -153,6 +153,3 @@ The Scope button now uses its own crosshair (`assets/glyphs/scope_135.png`, whit
 
 ## Fix: Scope icon colour, atlas is RGBA4444 (3.0.5)
 The UI atlas `FE.amct` is RGBA4444, not luminance + alpha (details and evidence in `docs/CUSTOM_HUD.md`). The old code wrote one byte into both halves of every 16-bit pixel, so the Scope icon got R=B high and G low: pink with green edges. `tools/atlas/rgba4444.py` now writes the pixels; the Scope icon and the HUD image feature use it, and HUD images are shown in their real colours. The LOG button (frame time recorder) is removed, the lag investigation is paused. Checked: atlas pixels decoded back after the patch (white, alpha only), a temporary red / green / blue test image, and an emulation of the on-foot hook chain (`tools/camera_btn/test_hooks.py`). **Not tested on a device.**
-
-## Probe (temporary, ragdoll hunt)
-`scripts/patch_probe.py` counts calls of ~190 physics / character functions (found from `.eh_frame`) and rewrites `/storage/emulated/0/Download/P3Probe.bin` every 65536 probed calls. Session A: get hit by a car that does NOT ragdoll you, wait ~30 s, quit, rename the file. Session B: the same but with a hit that DOES ragdoll. `tools/probe/diff_probe.py A.bin B.bin` lists functions that only run (or run 3x more) in B. Not tested on a device. `P3_PROBE=0` removes it.
