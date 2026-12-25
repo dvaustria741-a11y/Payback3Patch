@@ -32,6 +32,16 @@ static long sys(long n, long a, long b, long c, long d) {
     __asm__ volatile("svc 0" : "+r"(x0) : "r"(x8), "r"(x1), "r"(x2), "r"(x3) : "memory", "cc");
     return x0;
 }
+/* Fault-safe read: the kernel copies the bytes into a non-blocking pipe, a bad address gives EFAULT instead of a crash (a freed ped is not detectable otherwise).
+ * Pipe fds are kept in the Health pad words (+1, 0 = not created yet); the pipe is drained after every read. */
+static int safe_read(Health* s, const void* src, void* dst, long n) {
+    if (!s->pad || !s->pad2) {
+        int fd[2]; if (sys(59, (long)fd, 04000, 0, 0) < 0) return 0;      /* pipe2(O_NONBLOCK) */
+        s->pad = fd[0] + 1; s->pad2 = fd[1] + 1;
+    }
+    if (sys(64, s->pad2 - 1, (long)src, n, 0) != n) return 0;               /* write(wfd, src, n) */
+    return sys(63, s->pad - 1, (long)dst, n, 0) == n;                       /* read(rfd, dst, n) */
+}
 static u64 now_us(void) { Time t; sys(113, 1, (long)&t, 0, 0); return (u64)t.sec * 1000000 + t.nsec / 1000; }
 /* Fraction of full health (0..1) and the bar's alpha factor (0..1); returns 0 when there is no local ped or the bar is hidden. */
 static int health(float* frac, float* fade) {
@@ -40,10 +50,12 @@ static int health(float* frac, float* fade) {
     const u8* e = (const u8*)(b + PEDTAB + slot * 256);
     u32 id = *(const u16*)(e + 0xc2); if (id == 0xffff) id = *(const u16*)(e + 0xc0);
     if (id & 0x8000) return 0;
-    u64 p = *(volatile u64*)(b + PEDS + id * 8);
+    Health* s = (Health*)(b + HP); u64 p = 0; short hs = 0;
+    if (!safe_read(s, (const void*)(b + PEDS + id * 8), &p, 8)) return 0;
     if (p < 0x10000 || (p & 7) || (p >> 47)) return 0;
-    int h = *(volatile short*)(p + HP_OFF); if (h < 0) h = 0;
-    Health* s = (Health*)(b + HP); u64 t = now_us();
+    if (!safe_read(s, (const void*)(p + HP_OFF), &hs, 2)) return 0;
+    int h = hs; if (h < 0) h = 0;
+    u64 t = now_us();
     if (s->ped != p) { s->ped = p; s->max = HP_MAX; s->last = 0; }
     if (h > s->max) s->max = h;
     if (!s->last) { s->last = h + 1; s->changed = 0; } else if (s->last != h + 1) { s->last = h + 1; s->changed = t; }

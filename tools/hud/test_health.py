@@ -19,8 +19,15 @@ def main(path):
     uc.mem_write(TABLE + REF * 28, struct.pack('<7f', 0, 0.1, 0.1, 0.2, 0.2, 100.0, 100.0))   # the pause glyph the hook borrows (w = h = 100)
     st = dict(now=0, calls=[])
     def intr(_u, intno, _):
-        if uc.reg_read(UC_ARM64_REG_X8) != 113: raise RuntimeError('unexpected syscall')
-        uc.mem_write(uc.reg_read(UC_ARM64_REG_X1), struct.pack('<qq', st['now'] // 1000000, st['now'] % 1000000 * 1000)); uc.reg_write(UC_ARM64_REG_X0, 0)
+        nr = uc.reg_read(UC_ARM64_REG_X8); x0, x1, x2 = (uc.reg_read(r) for r in (UC_ARM64_REG_X0, UC_ARM64_REG_X1, UC_ARM64_REG_X2)); ret = 0
+        if nr == 113: uc.mem_write(x1, struct.pack('<qq', st['now'] // 1000000, st['now'] % 1000000 * 1000))
+        elif nr == 59: uc.mem_write(x0, struct.pack('<ii', 30, 31))                     # pipe2: fds 30 (read), 31 (write)
+        elif nr == 64:                                                                  # write to the pipe: EFAULT on an unmapped source (like the kernel)
+            try: st['pipe'] = bytes(uc.mem_read(x1, x2)); ret = x2
+            except UcError: ret = -14
+        elif nr == 63: uc.mem_write(x1, st['pipe'][:x2]); ret = x2
+        else: raise RuntimeError('unexpected syscall %d' % nr)
+        uc.reg_write(UC_ARM64_REG_X0, ret & 0xffffffffffffffff)
     uc.hook_add(UC_HOOK_INTR, intr)
     def hook(_u, addr, size, _):
         lr = lambda: uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_LR))
