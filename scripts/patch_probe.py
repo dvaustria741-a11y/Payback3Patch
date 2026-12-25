@@ -137,6 +137,8 @@ def patch_so(data):
     assert nt[0] == 1 and nt[1] == 5 and nt[3] == CAVE_VADDR, 'phdr #8 is not the patch_menu cave'
     off, filesz = nt[2], nt[5]
     assert nt[6] == filesz and off + filesz == len(d), 'menu cave is not the last thing in the lib file'
+    pad = -filesz % 16                       # earlier patches leave the cave end at any multiple of 4: pad (never executed) to 16
+    d += b'\0' * pad; filesz += pad
     base = CAVE_VADDR + filesz
     assert base % 16 == 0
     funcs = pick(d)
