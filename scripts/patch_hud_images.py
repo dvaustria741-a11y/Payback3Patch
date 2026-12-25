@@ -48,7 +48,7 @@ def bl_target(d, a):
 
 def main(base, split):
     cfg = json.load(open(os.path.join(ROOT, 'assets', 'hud', 'hud.json')))
-    if os.environ.get('P3_HUD_IMAGES', '1') == '0' or not cfg['images']:
+    if os.environ.get('P3_HUD_IMAGES', '1') == '0' or not (cfg['images'] or cfg.get('diag')):
         print('patch_hud_images: nothing to do'); return
     with zipfile.ZipFile(base) as z:
         blob = z.read(G.ATLAS); dat = z.read(G.DAT)

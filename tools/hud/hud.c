@@ -14,10 +14,39 @@ const volatile u32 cfg_rx = 0, cfg_ry = 0, cfg_rw = 0, cfg_rh = 0;              
 #define IN_VEHICLE 0x537e3d8ul /* flag kept by patch_camera_btn.py */
 #define SCOPE 0x537e480ul /* u32 state (0 hidden, 1 shown, 2 on), f32 x, y, w, h: written by tools/camera_btn/camera_btn.S */
 #define REF 0x1a2
+#define PLAYER_PTR 0x300aac0ul /* u64 pointer to the local player object (read in the player update at 0x2d6318) */
+#define DIAG 0x537ec58ul /* unused zero-initialised words in the patch_menu .bss page */
+#define P_CLOCK 0x5b5650ul
+#define P_FOPEN 0x5b57e0ul
+#define P_FCLOSE 0x5b5800ul
+#define P_FWRITE 0x5b5a70ul
+#define P_FFLUSH 0x5b5b00ul
+#define DUMP 0x1000
+#define MAXSNAP 60
+typedef struct { long sec, nsec; } Time;
+typedef struct { u64 last, start; void* file; u32 n; u32 pad; } Diag;
+#define FN(type, addr) ((type)(base() + (addr)))
 
 static inline u64 base(void) { u64 p; __asm__("adr %0, cfg_vaddr" : "=r"(p)); return p - cfg_vaddr; }
 
+static u64 now_us(void) { Time t; FN(int (*)(int, Time*), P_CLOCK)(1, &t); return (u64)t.sec * 1000000 + t.nsec / 1000; }
+static void diag_frame(void) {
+    Diag* g = (Diag*)(base() + DIAG); if (g->n >= MAXSNAP) return;
+    u64 p = *(volatile u64*)(base() + PLAYER_PTR);
+    if (!p || (p & 7)) return;
+    u64 t = now_us();
+    if (!g->start) g->start = g->last = t;
+    if (t - g->last < 2000000 && g->n) return;
+    if (!g->file) { g->file = FN(void* (*)(const char*, const char*), P_FOPEN)("/storage/emulated/0/Download/P3Obj.bin", "wb"); if (!g->file) { g->n = MAXSNAP; return; } }
+    u64 hdr[2] = { (t - g->start) / 1000, p };
+    FN(u64 (*)(const void*, u64, u64, void*), P_FWRITE)(hdr, 8, 2, g->file);
+    FN(u64 (*)(const void*, u64, u64, void*), P_FWRITE)((const void*)p, 1, DUMP, g->file);
+    FN(int (*)(void*), P_FFLUSH)(g->file);
+    g->last = t; g->n++;
+    if (g->n >= MAXSNAP) FN(int (*)(void*), P_FCLOSE)(g->file);
+}
 static void images(u32 col, float px, float py) {
+    diag_frame();
     u64 b = base(); Glyph* g = (Glyph*)(b + TABLE) + REF; Glyph s = *g;
     if (!(s.w > 0) || !(s.h > 0)) return;
     float su = (s.u1 - s.u0) / cfg_rw, sv = (s.v1 - s.v0) / cfg_rh, kx = s.w / cfg_rw, ky = s.h / cfg_rh;
