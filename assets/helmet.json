@@ -1,11 +1,11 @@
 {
  "sym": {
   "hook_hud": 0,
-  "cfg_vaddr": 3444,
-  "cfg_next_hud": 3448,
-  "hook_tick": 3104,
-  "cfg_next_tick": 3452
+  "cfg_vaddr": 6384,
+  "cfg_next_hud": 6388,
+  "hook_tick": 6308,
+  "cfg_next_tick": 6392
  },
- "size": 3456,
- "sha1": "44e59d883f5eab1ec00905cac4cf3b3777db1a4c"
+ "size": 6400,
+ "sha1": "e56c753bd2f12b294f5e9e872653ab17ff22b3c8"
 }

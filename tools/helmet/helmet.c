@@ -22,6 +22,7 @@ const volatile u32 cfg_vaddr = 0, cfg_next_hud = 0, cfg_next_tick = 0;
 #define HELMET_GLYPH 0x2a3u   /* our own glyph (patch_glyphs.py, assets/glyphs/helmet_100.png), same size as the Camera glyph */
 #define CLICK_FN 0x1caa50ul
 #define ST 0x537e558ul
+#define INVEH 0x537e3d8ul   /* in-vehicle flag byte written by patch_camera_btn.py's camera-setting selector hooks */
 #define SLOT 0x2faeb70ul
 #define PEDTAB 0x2fb2d40ul
 #define PEDS 0x2faed38ul
@@ -55,9 +56,9 @@ static int safe_read(volatile State* s, const void* src, void* dst, long n) {
     return sys(63, s->rfd - 1, (long)dst, n, 0) == n;                       /* read(rfd, dst, n) */
 }
 
-/* Local player entry (table at PEDTAB, 256 bytes each): u16 +0xc0 = ped id, u16 +0xc2 = vehicle id (0xffff = none). Both index the object pointer table at PEDS.
- * The game's camera selector (0x26bd6c) takes the +0xc2 object when there is one and treats an object whose type info byte (+0x18 -> +0x41) is 0 as a vehicle.
- * Returns the ped pointer (0 = none); *veh = the vehicle the ped is in (0 = on foot). */
+/* Player entry (table at PEDTAB, 256 bytes each): u16 +0xc0 and +0xc2 are object ids (0xffff = none) indexing the object pointer table PEDS; which one is the ped and which
+ * the vehicle was not certain (0.5 build: wrong guess), so the diagnostic lines print both. Objects carry a type info pointer at +0x18 whose byte +0x41 is 0 for vehicles
+ * and 1 for peds (see the camera selector 0x26bd6c). */
 static u64 obj_of(u64 b, volatile State* s, u32 id) {
     if (id & 0x8000) return 0;
     u64 p = 0;
@@ -65,19 +66,11 @@ static u64 obj_of(u64 b, volatile State* s, u32 id) {
     if (p < 0x10000 || (p & 7) || (p >> 47)) return 0;
     return p;
 }
-static u64 local_ped(u64 b, volatile State* s, u64* veh) {
-    *veh = 0;
-    i32 slot = *(volatile i32*)(b + SLOT);
-    if (slot < 0 || slot > 15) return 0;
-    const u8* e = (const u8*)(b + PEDTAB + (u64)slot * 256);
-    u32 pid = *(const volatile u16*)(e + 0xc0), vid = *(const volatile u16*)(e + 0xc2);
-    u64 p = obj_of(b, s, pid);
-    if (vid != 0xffff) {
-        u64 v = obj_of(b, s, vid), ti = 0; u8 kind = 1;
-        if (v && safe_read(s, (const void*)(v + 0x18), &ti, 8) && ti >= 0x10000 && !(ti & 7) && !(ti >> 47)
-            && safe_read(s, (const void*)(ti + 0x41), &kind, 1) && kind == 0) *veh = v;
-    }
-    return p;
+/* type byte (+0x18 -> +0x41) of an object, 255 when it cannot be read */
+static int kind_of(volatile State* s, u64 o) {
+    u64 ti = 0; u8 k = 0;
+    if (!o || !safe_read(s, (const void*)(o + 0x18), &ti, 8) || ti < 0x10000 || (ti & 7) || (ti >> 47)) return 255;
+    return safe_read(s, (const void*)(ti + 0x41), &k, 1) ? k : 255;
 }
 
 static int itoa_(char* o, int v) {
@@ -89,15 +82,42 @@ static int itoa_(char* o, int v) {
     o[k] = 0; return k;
 }
 
+static int put(char* o, char tag, int v) { int k = 0; o[k++] = tag; k += itoa_(o + k, v); o[k++] = ' '; return k; }
+
 int __attribute__((section(".text.first"), noinline, used)) hook_hud(void* v0, void* a1) {
     u64 b = base();
     int r = ((hud_t)(b + cfg_next_hud))(v0, a1);
     float W = *(volatile float*)(b + A_RW), H = *(volatile float*)(b + A_RH);
     if (*(volatile u8*)(b + A_PAUSE) || !(W > 200.0f && H > 200.0f)) return r;
     volatile State* s = (volatile State*)(b + ST);
-    u64 veh; u64 p = local_ped(b, s, &veh);
-    if (!veh) { s->on = 0; s->ped = 0; return r; }      /* the button exists only while driving */
     text_t text = (text_t)(b + TEXT_FN); glyph_t glyph = (glyph_t)(b + GLYPH_FN);
+    int flag = *(volatile u8*)(b + INVEH);          /* the game's in-vehicle flag (patch_camera_btn.py): the Camera button shows only while it is 0 */
+    i32 slot = *(volatile i32*)(b + SLOT);
+    u32 c0 = 0xffff, c2 = 0xffff; u64 o0 = 0, o2 = 0;
+    if (slot >= 0 && slot <= 15) {
+        const u8* e = (const u8*)(b + PEDTAB + (u64)slot * 256);
+        c0 = *(const volatile u16*)(e + 0xc0); c2 = *(const volatile u16*)(e + 0xc2);
+        o0 = obj_of(b, s, c0); o2 = obj_of(b, s, c2);
+    }
+    /* ---- diagnostic lines (yellow, left, under the health bar): read them in a screenshot on foot / in a car / on a bike ---- */
+    {
+        char buf[64]; int k; float dy = H * 0.045f, yy = H * 0.47f, dx = W * 0.03f; u32 yc = col(255, 255, 200, 60);
+        k = 0; k += put(buf + k, 'F', flag); k += put(buf + k, 'S', slot); k += put(buf + k, 'A', (int)c0); k += put(buf + k, 'B', (int)c2); buf[k] = 0;
+        text(0, buf, yc, 0, dx, yy);
+        for (int j = 0; j < 2; j++) {
+            u64 o = j ? o2 : o0; u64 q = 0; u8 st = 0;
+            if (o) { safe_read(s, (const void*)(o + 0x648), &q, 8); safe_read(s, (const void*)(o + 0x7e4), &st, 1); }
+            k = 0; buf[k++] = j ? 'B' : 'A'; buf[k++] = ':'; k += put(buf + k, 'o', o != 0); k += put(buf + k, 'k', kind_of(s, o)); k += put(buf + k, 'v', q != 0); k += put(buf + k, 's', st); buf[k] = 0;
+            text(0, buf, yc, 0, dx, yy + dy * (float)(j + 1));
+        }
+        u64 ti = 0; u8 q0 = 0, q1 = 0, q2 = 0;
+        if (v0 && safe_read(s, (const void*)((u64)v0 + 0x18), &ti, 8) && ti >= 0x10000 && !(ti & 7) && !(ti >> 47)) {
+            safe_read(s, (const void*)(ti + 0x41), &q2, 1); safe_read(s, (const void*)(ti + 0x4a0), &q0, 1); safe_read(s, (const void*)(ti + 0x4b6), &q1, 1);
+            k = 0; buf[k++] = 'X'; buf[k++] = ':'; k += put(buf + k, 'k', q2); k += put(buf + k, 'a', q0); k += put(buf + k, 'b', q1); buf[k] = 0;
+        } else { k = 0; buf[k++] = 'X'; buf[k++] = ':'; buf[k++] = '-'; buf[k] = 0; }
+        text(0, buf, yc, 0, dx, yy + dy * 3.0f);
+    }
+    if (!flag) { s->on = 0; s->ped = 0; return r; }      /* the button exists only while the game says we are in a vehicle */
     float x = W * 0.9488f, y = H * 0.343f;   /* right column, directly under the money; same x as the Camera button */
     float w = ((gdim_t)(b + GW_FN))(HELMET_GLYPH), h = ((gdim_t)(b + GH_FN))(HELMET_GLYPH);
     if (!(w > 1.0f && h > 1.0f)) { w = 100.0f; h = 100.0f; }
@@ -114,17 +134,8 @@ int __attribute__((section(".text.first"), noinline, used)) hook_hud(void* v0, v
     u32 c = s->on ? col(255, 90, 230, 90) : col(255, 255, 255, 255);
     glyph(HELMET_GLYPH, c, x, y);
     if (s->on) glyph(HELMET_GLYPH, c, x, y);
-    /* probe: type info bytes of the vehicle, to tell a bike from a car (read on a device, removed once the rule is known) */
-    u64 ti = 0; u8 q0 = 0, q1 = 0, q2 = 0;
-    if (safe_read(s, (const void*)(veh + 0x18), &ti, 8) && ti >= 0x10000 && !(ti & 7) && !(ti >> 47)
-        && safe_read(s, (const void*)(ti + 0x4a0), &q0, 1) && safe_read(s, (const void*)(ti + 0x4b6), &q1, 1) && safe_read(s, (const void*)(ti + 0x41), &q2, 1)) {
-        char buf[48]; int k = 0;
-        buf[k++] = 'V'; buf[k++] = ' ';
-        k += itoa_(buf + k, q0); buf[k++] = ' ';
-        k += itoa_(buf + k, q1); buf[k++] = ' ';
-        k += itoa_(buf + k, q2); buf[k] = 0;
-        text(0, buf, col(255, 255, 200, 60), 0, x, y + h + 4.0f);
-    }
+    /* damage give-back: only on an object whose type byte is 1 (a ped), never on a vehicle */
+    u64 p = (kind_of(s, o0) == 1) ? o0 : ((kind_of(s, o2) == 1) ? o2 : 0);
     if (s->on && p) {
         volatile i16* hp = (volatile i16*)(p + HP_OFF);
         i16 hs = 0;
@@ -146,6 +157,6 @@ int __attribute__((section(".text.first"), noinline, used)) hook_hud(void* v0, v
 
 int __attribute__((noinline, used)) hook_tick(void) {
     u64 b = base(); volatile State* s = (volatile State*)(b + ST);
-    if (s->on) { u64 veh; local_ped(b, s, &veh); if (!veh) { s->on = 0; s->ped = 0; } }
+    if (s->on && !*(volatile u8*)(b + INVEH)) { s->on = 0; s->ped = 0; }
     return ((tick_t)(b + cfg_next_tick))();
 }

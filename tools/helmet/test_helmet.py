@@ -49,6 +49,8 @@ mu.mem_write(ped + 0x600, struct.pack('<h', 100))
 mu.mem_write(HEAP + 0x2000 + 0x18, struct.pack('<Q', HEAP + 0x3000))   # veh+0x18 -> type info
 mu.mem_write(HEAP + 0x3000 + 0x4a0, b'\x07'); mu.mem_write(HEAP + 0x3000 + 0x4b6, b'\x01'); mu.mem_write(HEAP + 0x3000 + 0x41, b'\x00')
 mu.mem_write(BASE + 0x2faed38 + 6 * 8, struct.pack('<Q', HEAP + 0x2000))
+mu.mem_write(ped + 0x18, struct.pack('<Q', HEAP + 0x4000)); mu.mem_write(HEAP + 0x4000 + 0x41, b'\x01')   # ped type byte 1
+drive = lambda v: mu.mem_write(BASE + 0x537e3d8, bytes([v])); drive(1)
 
 PIPE = bytearray()
 def intr(uc, no, ud):
@@ -82,10 +84,10 @@ mu.mem_write(ped + 0x600, struct.pack('<h', 80)); call(hud, VEH, 0)       # lost
 assert hp() == 88, hp()
 mu.mem_write(ped + 0x600, struct.pack('<h', 0)); call(hud, VEH, 0); assert hp() == 0     # death is not undone
 call(tick); assert on() == 1
-mu.mem_write(BASE + ent + 0xc2, struct.pack('<H', 0xffff)); call(tick); assert on() == 0          # got off: helmet off
-mu.mem_write(BASE + ent + 0xc2, struct.pack('<H', 6)); call(hud, VEH, 0); assert on() == 0
-mu.mem_write(BASE + ent + 0xc2, struct.pack('<H', 0xffff)); wi(0x5d6570, 1900); wi(0x5d6574, 350); call(hud, VEH, 0); assert on() == 0   # on foot: no button, tap ignored
-mu.mem_write(BASE + ent + 0xc2, struct.pack('<H', 6))
+drive(0); call(tick); assert on() == 0          # got off: helmet off
+drive(1); call(hud, VEH, 0); assert on() == 0
+drive(0); wi(0x5d6570, 1900); wi(0x5d6574, 350); call(hud, VEH, 0); assert on() == 0   # on foot: no button, tap ignored
+drive(1)
 wi(0x5d6570, 5); wi(0x5d6574, 5); call(hud, VEH, 0); assert on() == 0
-mu.mem_write(BASE + 0x2faed38 + 6 * 8, struct.pack('<Q', 0)); wi(0x5d6570, 1900); wi(0x5d6574, 350); call(hud, VEH, 0); assert on() == 0
+drive(0); wi(0x5d6570, 1900); wi(0x5d6574, 350); call(hud, VEH, 0); assert on() == 0
 print('helmet test OK')
