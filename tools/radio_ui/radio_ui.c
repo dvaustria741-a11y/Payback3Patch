@@ -1,6 +1,7 @@
 /* Radio panel for Payback 3 v3.0.5 (libpayback3.so, arm64). Freestanding, position independent (-mcmodel=tiny).
- * v2 (this file): the panel is drawn from sprites in the UI atlas (art: assets/radio_v2, packed by tools/radio_ui/make_sprites.py, atlas
- * written by scripts/patch_radio_ui.py), with the game's own text function on top. Sprites are drawn like tools/hud/hud.c does it: the pause
+ * v3 (this file): a GTA-style strip at the top of the screen (dark fade, five cover tiles, switch, station disc, close), drawn from sprites in the UI atlas
+ * (art: assets/radio_v3, packed by tools/radio_ui/make_sprites.py, atlas written by scripts/patch_radio_ui.py) with the game's own text function on top.
+ * Everything is drawn with vertex-colour alpha so it is see-through and fades in. Sprites are drawn like tools/hud/hud.c does it: the pause
  * glyph's loaded table entry is borrowed for each call (size + UVs changed), then restored. The old filled-rect version drew only outlines.
  *   radio_ui_hook  replaces `bl 0x20dbc4` at 0x215230 (vehicle HUD draw, x0 = the player's vehicle). Runs the original, then draws.
  *   radio_ui_tap   replaces `bl 0x1c4df0` (next station) at 0x20cd88 in the stock radio HUD button: toggles the panel, station unchanged.
@@ -53,13 +54,13 @@ typedef unsigned char u8;
 #define LAYER 0
 #define TXT_H 38.0f              /* text line box in design px (measured in game: the text's top is the y given, glyphs sit about 5 px low with 28), used to centre text vertically */
 #define DESIGN_H 941.0f
-#define PW 940.0f
-#define PH 456.0f
-#define PTOP 215.0f
+#define PW STRIP_W
+#define PH STRIP_H
+#define PTOP STRIP_TOP
 #define ROWS 5
 #define PRESS_FRAMES 8u
 
-enum { P_NONE, P_PREV, P_NEXT, P_ST, P_CLOSE, P_UP, P_DOWN, P_SW, P_ROW0 = 16 };
+enum { P_NONE, P_PREV, P_NEXT, P_ST, P_CLOSE, P_SW, P_ROW0 = 16 };
 
 typedef struct { u32 init; float anim; i32 want; i32 top; i32 lastcur; u32 frame; u32 lastdraw; u32 pad; u64 veh; u32 pid; u32 pframe; } State;
 typedef struct { float yoff, u0, v0, u1, v1, w, h; } Glyph;
@@ -92,8 +93,6 @@ typedef void (*glyph_t)(u32, u32, float, float);
 
 static u32 tcol(u32 a, u32 r, u32 g, u32 b) { return cfg_swapt ? ((a << 24) | (b << 16) | (g << 8) | r) : ((a << 24) | (r << 16) | (g << 8) | b); }
 static float rnd(float v) { return (float)(i32)(v + 0.5f); }
-static float fmaxf_(float a, float b) { return a > b ? a : b; }
-static float fminf_(float a, float b) { return a < b ? a : b; }
 
 typedef struct { float k, left, top, W, H; } Lay;
 
@@ -137,27 +136,6 @@ static void h3(const Ctx* c, i32 id, float x, float y, float w) {
     blit(c, id, 0, 0, cap, sh, x, y, x + dc, y1);
     blit(c, id, cap, 0, 1, sh, x + dc, y, x + w - dc, y1);
     blit(c, id, sw - cap, 0, cap, sh, x + w - dc, y, x + w, y1);
-}
-
-/* top cap / stretched row / bottom cap; dest height h, dest width = the sprite width scaled */
-static void v3(const Ctx* c, i32 id, float x, float y, float h) {
-    float sw = SPR_W[id], sh = SPR_H[id], cap = SPR_CAP[id], f = c->f, dc = cap * f;
-    if (h < 2.0f * dc) dc = h * 0.5f;
-    float x1 = x + sw * f;
-    blit(c, id, 0, 0, sw, cap, x, y, x1, y + dc);
-    blit(c, id, 0, cap, sw, 1, x, y + dc, x1, y + h - dc);
-    blit(c, id, 0, sh - cap, sw, cap, x, y + h - dc, x1, y + h);
-}
-
-static void n9(const Ctx* c, i32 id, float x, float y, float w, float h) {
-    float sw = SPR_W[id], sh = SPR_H[id], f = c->f;
-    float cl = BODY_CL, cr = BODY_CR, ct = BODY_CT, cb = BODY_CB;
-    float dl = cl * f, dr = cr * f, dt = ct * f, db = cb * f;
-    float xs[4] = { x, x + dl, x + w - dr, x + w }, ys[4] = { y, y + dt, y + h - db, y + h };
-    float sx[4] = { 0, cl, cl + 1, sw }, sy[4] = { 0, ct, ct + 1, sh };
-    for (i32 j = 0; j < 3; j++)
-        for (i32 i = 0; i < 3; i++)
-            blit(c, id, sx[i], sy[j], sx[i + 1] - sx[i], sy[j + 1] - sy[j], xs[i], ys[j], xs[i + 1], ys[j + 1]);
 }
 
 static i32 apply_pick(u32 idx) {
@@ -212,32 +190,42 @@ static void toggle_radio(void* veh, i32 active) {
     else { *b = (u8)((next_t)(libbase() + NEXT_FN))(*b); }
     RDU(A_NAMETIMER) = 0x168;
 }
+static i32 pressed(volatile State* s, u32 id) { return s->pid == id && s->frame - s->pframe < PRESS_FRAMES; }
+
 static void handle_tap(const Lay* l, float rx, float ry, i32 active, i32 cur, i32 n, volatile State* s) {
     float k = l->k;
     float px = (rx - l->left) / k, py = (ry - l->top) / k;
-    float bw = SPR_W[SP_BTN_PREV] / SPR_S, bh = SPR_H[SP_BTN_PREV] / SPR_S, uw = SPR_W[SP_BTN_UP] / SPR_S, uh = SPR_H[SP_BTN_UP] / SPR_S;
+    float aw = SPR_W[SP_ARROW_L] / SPR_S, ah = SPR_H[SP_ARROW_L] / SPR_S;
+    (void)ah;
     if (s->anim < 0.97f) return;
-    if (in_box(px, py, CLOSE_X - 14, 0, 940.0f - CLOSE_X + 14, 76)) { press(s, P_CLOSE); s->want = 0; return; }
-    if (in_box(px, py, PREV_X - 4, BTN_Y - 6, bw + 8, bh + 12)) { press(s, P_PREV); if (active && n > 0) apply_pick((u32)((cur <= 0) ? n - 1 : cur - 1)); return; }
-    if (in_box(px, py, NEXT_X - 4, BTN_Y - 6, bw + 8, bh + 12)) { press(s, P_NEXT); if (active && n > 0) apply_pick((u32)((cur < 0 || cur + 1 >= n) ? 0 : cur + 1)); return; }
-    if (in_box(px, py, ST_X - 4, BTN_Y - 6, ST_W + 10, bh + 12)) { press(s, P_ST); next_station((void*)s->veh); return; }
-    if (in_box(px, py, SW_X - 6, SW_Y - 8, SW_W + 12, 56)) { press(s, P_SW); toggle_radio((void*)s->veh, active); return; }
-    if (in_box(px, py, COL_X - 6, UP_Y - 4, uw + 12, uh + 12)) { press(s, P_UP); if (s->top > 0) s->top--; return; }
-    if (in_box(px, py, COL_X - 6, DOWN_Y - 8, uw + 12, uh + 12)) { press(s, P_DOWN); if (s->top + ROWS < n) s->top++; return; }
-    if (px > LIST_X && px < LIST_X + LIST_W && py > LIST_Y && py < LIST_Y + ROWS * ROW_STEP) {
-        i32 r = (i32)((py - LIST_Y) / ROW_STEP);
-        i32 idx = s->top + r;
-        if (r >= 0 && r < ROWS && idx < n && active) { press(s, P_ROW0 + (u32)r); apply_pick((u32)idx); }
+    if (in_box(px, py, CLOSE_X - 8, CLOSE_Y - 8, CLOSE_W + 16, CLOSE_W + 16)) { press(s, P_CLOSE); s->want = 0; return; }
+    if (in_box(px, py, SW_X - 6, SW_Y - 8, SW_W + 12, SW_H + 16)) { press(s, P_SW); toggle_radio((void*)s->veh, active); return; }
+    if (in_box(px, py, DISC_X - 8, DISC_Y - 8, DISC_W + 16, DISC_W + 16)) { press(s, P_ST); next_station((void*)s->veh); return; }
+    if (in_box(px, py, AL_X - 14, TILE_Y, aw + 28, TILE)) { press(s, P_PREV); if (active && n > 0) apply_pick((u32)((cur <= 0) ? n - 1 : cur - 1)); return; }
+    if (in_box(px, py, AR_X - 14, TILE_Y, aw + 28, TILE)) { press(s, P_NEXT); if (active && n > 0) apply_pick((u32)((cur < 0 || cur + 1 >= n) ? 0 : cur + 1)); return; }
+    for (i32 j = 0; j < ROWS; j++) {
+        i32 idx = s->top + j;
+        if (idx < n && active && in_box(px, py, TILE_X + j * TILE_STEP, TILE_Y, TILE, TILE)) { press(s, P_ROW0 + (u32)j); apply_pick((u32)idx); return; }
     }
 }
 
-static i32 pressed(volatile State* s, u32 id) { return s->pid == id && s->frame - s->pframe < PRESS_FRAMES; }
+static u32 wcol(float a) { if (a < 0.0f) a = 0.0f; if (a > 1.0f) a = 1.0f; return ((u32)(a * 255.0f) << 24) | 0x00FFFFFFu; }
+
+static char* put_int(char* d, i32 v) {
+    if (v >= 100) *d++ = (char)('0' + v / 100 % 10);
+    if (v >= 10) *d++ = (char)('0' + v / 10 % 10);
+    *d++ = (char)('0' + v % 10);
+    return d;
+}
+
+static char* put_str(char* d, const char* t) { while (*t) *d++ = *t++; return d; }
 
 static void draw_panel(const Lay* l, float e, i32 active, i32 cur, i32 n, i32 st, volatile State* s) {
     float k = l->k;
-    float slide = (1.0f - e) * (l->H - l->top + 8.0f * k);
+    float slide = -(1.0f - e) * (l->top + (PH + 20.0f) * k);
     float ox = l->left, oy = l->top + slide;
-    u32 white = tcol(255, 255, 255, 255), grey = tcol(255, 170, 172, 178), orange = tcol(255, 255, 140, 0), green = tcol(255, 30, 215, 96);
+    u32 ea = (u32)(e * 255.0f);
+    u32 white = tcol(ea, 255, 255, 255), grey = tcol((u32)(e * 185.0f), 215, 217, 222), dark = tcol(ea, 24, 24, 28);
 
     Ctx c;
     c.g = (volatile Glyph*)(libbase() + GLYPH_TABLE) + GLYPH_REF;
@@ -257,80 +245,73 @@ static void draw_panel(const Lay* l, float e, i32 active, i32 cur, i32 n, i32 st
     }
     c.f = k / SPR_S; c.col = 0xFFFFFFFFu;
     float f = c.f;
-
-    n9(&c, SP_BODY, ox, oy, PW * k, PH * k);
-    fix(&c, SP_LOGO, ox + LOGO_X * k, oy + LOGO_Y * k);
-    fix(&c, pressed(s, P_CLOSE) ? SP_BTN_CLOSE_P : SP_BTN_CLOSE, ox + CLOSE_X * k, oy + CLOSE_Y * k);
-
-    /* power switch (display only) */
-    h3(&c, active ? SP_SW_ON : SP_SW_OFF, ox + SW_X * k, oy + SW_Y * k, SW_W * k);
-    fix(&c, active ? SP_KNOB_GREEN : SP_KNOB_WHITE, ox + (active ? KNOB_ON_X : KNOB_OFF_X) * k, oy + KNOB_Y * k);
-    {
-        float cy = oy + (SW_Y + SPR_H[SP_SW_OFF] / SPR_S * 0.5f) * k;
-        if (active) draw_text("ON", green, 0, ox + (SW_X + 14.0f) * k, cy, l);
-        else draw_text("OFF", grey, 0, ox + (SW_X + 52.0f) * k, cy, l);
-    }
-
-    /* now playing card */
-    h3(&c, SP_CARD, ox + CARD_X * k, oy + CARD_Y * k, CARD_W * k);
-    fix(&c, SP_VINYL, ox + VINYL_X * k, oy + VINYL_Y * k);
     char buf[96];
-    {
-        float cy = CARD_Y + SPR_H[SP_CARD] / SPR_S * 0.5f;
-        char sb[16] = "STATION  ";
-        if (active) { sb[8] = (char)('1' + (st - 4)); sb[9] = 0; } else { sb[0] = 'R'; sb[1] = 'A'; sb[2] = 'D'; sb[3] = 'I'; sb[4] = 'O'; sb[5] = ' '; sb[6] = 'O'; sb[7] = 'F'; sb[8] = 'F'; sb[9] = 0; }
-        draw_text(sb, grey, 0, ox + 98.0f * k, oy + (cy - 18.0f) * k, l);
-        if (active && cur >= 0 && cur < n) fit_name(buf, song_name(cur), (CARD_W - 90.0f) * k, LAYER);
-        else { buf[0] = 'N'; buf[1] = 'O'; buf[2] = 'N'; buf[3] = 'E'; buf[4] = 0; }
-        draw_text(buf, white, 0, ox + 98.0f * k, oy + (cy + 18.0f) * k, l);
-    }
 
-    /* transport + station buttons */
-    fix(&c, pressed(s, P_PREV) ? SP_BTN_PREV_P : SP_BTN_PREV, ox + PREV_X * k, oy + BTN_Y * k);
-    fix(&c, pressed(s, P_NEXT) ? SP_BTN_NEXT_P : SP_BTN_NEXT, ox + NEXT_X * k, oy + BTN_Y * k);
-    h3(&c, pressed(s, P_ST) ? SP_BTN_STATION_P : SP_BTN_STATION, ox + ST_X * k, oy + BTN_Y * k, ST_W * k);
-    draw_text("STATION", white, 1, ox + (ST_X + (ST_W - 44.0f) * 0.5f) * k, oy + (BTN_Y + SPR_H[SP_BTN_STATION] / SPR_S * 0.5f) * k, l);
+    /* dark fade from the top of the screen (the game itself is not blurred or paused) */
+    c.col = wcol(e * 0.9f);
+    blit(&c, SP_FADE, 0, 0, SPR_W[SP_FADE], SPR_H[SP_FADE], 0, 0, l->W, (STRIP_TOP + STRIP_H + 120.0f) * k);
 
-    /* playlist header */
-    draw_text("PLAYLIST", grey, 0x10, ox + 26.0f * k, oy + PL_Y * k, l);
-    {
-        float tw = MEAS(LAYER, "PLAYLIST", 0x10);
-        float lx = ox + 26.0f * k + tw + 12.0f * k, ex = ox + 918.0f * k;
-        if (ex > lx) h3(&c, SP_HLINE, lx, oy + PL_Y * k - 1.5f * f, ex - lx);
-    }
-
-    for (i32 r = 0; r < ROWS; r++) {
-        i32 idx = s->top + r;
+    /* five tiles, all with the one cover; the current song has the white frame; the number sits in a small badge */
+    for (i32 j = 0; j < ROWS; j++) {
+        i32 idx = s->top + j;
         if (idx >= n) break;
-        float ry = oy + (LIST_Y + r * ROW_STEP) * k, rx = ox + LIST_X * k;
-        i32 sel = (active && idx == cur);
-        i32 sid = pressed(s, P_ROW0 + (u32)r) ? SP_ROW_PRESSED : (sel ? SP_ROW_SELECTED : SP_ROW_IDLE);
-        h3(&c, sid, rx, ry, LIST_W * k);
-        char nb[4];
-        nb[0] = (char)('0' + (idx + 1) / 10); nb[1] = (char)('0' + (idx + 1) % 10); nb[2] = 0;
-        draw_text(nb, sel ? orange : grey, 0, rx + 28.0f * k, ry + ROW_H * 0.5f * k, l);
-        if (sel) fix(&c, SP_EQ1 + (i32)((s->pad >> 3) & 3u), rx + 84.0f * k, ry + (ROW_H * k - SPR_H[SP_EQ1] * f) * 0.5f);
-        fit_name(buf, song_name(idx), (LIST_W - 130.0f) * k, LAYER);
-        draw_text(buf, white, 0, rx + 112.0f * k, ry + ROW_H * 0.5f * k, l);
+        float tx = ox + (TILE_X + j * TILE_STEP) * k, ty = oy + TILE_Y * k;
+        i32 sel = (active && idx == cur), hot = sel || pressed(s, P_ROW0 + (u32)j);
+        c.col = wcol(e * (hot ? 1.0f : 0.55f));
+        fix(&c, SP_COVER, tx + COVER_IN * k, ty + COVER_IN * k);
+        fix(&c, hot ? SP_TILE_SEL : SP_TILE, tx, ty);
+        c.col = wcol(e * (hot ? 1.0f : 0.8f));
+        fix(&c, SP_BADGE, tx + BADGE_X * k, ty + BADGE_Y * k);
+        *put_int(buf, idx + 1) = 0;
+        draw_text(buf, dark, 1, tx + (BADGE_X + SPR_W[SP_BADGE] / SPR_S * 0.5f) * k, ty + (BADGE_Y + SPR_H[SP_BADGE] / SPR_S * 0.5f) * k, l);
     }
 
-    /* scroll column: up, groove with thumb, down */
+    /* previous / next song arrows */
+    c.col = wcol(e * (pressed(s, P_PREV) ? 0.5f : 1.0f));
+    fix(&c, SP_ARROW_L, ox + AL_X * k, oy + ARR_Y * k);
+    c.col = wcol(e * (pressed(s, P_NEXT) ? 0.5f : 1.0f));
+    fix(&c, SP_ARROW_R, ox + AR_X * k, oy + ARR_Y * k);
+
+    /* position bar */
+    c.col = wcol(e * 0.9f);
+    h3(&c, SP_TRACK, ox + BAR_X * k, oy + (BAR_Y - 0.0f) * k, BAR_W * k);
+    if (active && cur >= 0 && n > 0) {
+        float t = n > 1 ? (float)cur / (float)(n - 1) : 0.0f;
+        fix(&c, SP_SEG, ox + (BAR_X + (BAR_W - SPR_W[SP_SEG] / SPR_S) * t) * k, oy + BAR_Y * k);
+    }
+
+    /* left block: radio switch, station disc */
     {
-        i32 can_up = s->top > 0, can_down = s->top + ROWS < n;
-        c.col = can_up ? 0xFFFFFFFFu : 0x80FFFFFFu;
-        fix(&c, pressed(s, P_UP) ? SP_BTN_UP_P : SP_BTN_UP, ox + COL_X * k, oy + UP_Y * k);
-        c.col = can_down ? 0xFFFFFFFFu : 0x80FFFFFFu;
-        fix(&c, pressed(s, P_DOWN) ? SP_BTN_DOWN_P : SP_BTN_DOWN, ox + COL_X * k, oy + DOWN_Y * k);
-        c.col = 0xFFFFFFFFu;
-        float gx = ox + GROOVE_X * k, gy = oy + GROOVE_Y * k, gh = GROOVE_H * k;
-        v3(&c, SP_GROOVE, gx, gy, gh);
-        if (n > ROWS) {
-            float th = fmaxf_(26.0f * k, gh * (float)ROWS / (float)n);
-            float t = (float)s->top / (float)(n - ROWS);
-            th = fminf_(th, gh);
-            float tx = gx + (SPR_W[SP_GROOVE] - SPR_W[SP_THUMB]) * 0.5f * f;
-            v3(&c, SP_THUMB, tx, gy + (gh - th) * t, th);
+        float ly = oy + LABEL_Y * k;
+        draw_text("RADIO", grey, 0x10, ox + 24.0f * k, ly, l);
+        c.col = wcol(e);
+        draw_text("STATION", grey, 0x11, ox + (DISC_X + DISC_W * 0.5f) * k, ly, l);
+        draw_text("CLOSE", grey, 0x11, ox + (CLOSE_X + CLOSE_W * 0.5f) * k, ly, l);
+        c.col = wcol(e * (pressed(s, P_SW) ? 0.6f : 1.0f));
+        fix(&c, active ? SP_SW_ON : SP_SW_OFF, ox + SW_X * k, oy + SW_Y * k);
+        fix(&c, SP_KNOB, ox + (active ? KNOB_ON_X : KNOB_OFF_X) * k, oy + KNOB_Y * k);
+        c.col = wcol(e * (pressed(s, P_ST) ? 0.6f : (active ? 1.0f : 0.5f)));
+        fix(&c, SP_DISC, ox + DISC_X * k, oy + DISC_Y * k);
+        c.col = wcol(e);
+        fix(&c, pressed(s, P_CLOSE) ? SP_CLOSE_P : SP_CLOSE, ox + CLOSE_X * k, oy + CLOSE_Y * k);
+    }
+
+    /* title: song name with the animated equalizer, and a line under it */
+    {
+        float cx = ox + CX * k, ty = oy + TITLE_Y * k;
+        if (active && cur >= 0 && cur < n) fit_name(buf, song_name(cur), 520.0f * k, LAYER);
+        else { char* d = put_str(buf, "RADIO OFF"); *d = 0; }
+        draw_text(buf, white, 1, cx, ty, l);
+        if (active) {
+            float tw = MEAS(LAYER, buf, 0);
+            c.col = wcol(e);
+            fix(&c, SP_EQ1 + (i32)((s->pad >> 3) & 3u), cx - tw * 0.5f - SPR_W[SP_EQ1] * f - 12.0f * k, ty - SPR_H[SP_EQ1] * f * 0.5f);
         }
+        char* d = buf;
+        if (active) { d = put_str(d, "STATION "); d = put_int(d, st - 3); d = put_str(d, "   -   "); d = put_int(d, cur >= 0 ? cur + 1 : 0); d = put_str(d, " / "); d = put_int(d, n); }
+        else d = put_str(d, "TAP THE SWITCH TO TURN ON");
+        *d = 0;
+        draw_text(buf, grey, 1, cx, oy + SUB_Y * k, l);
     }
     *(Glyph*)c.g = c.s;
 }
@@ -362,10 +343,7 @@ int __attribute__((section(".text.radio_ui_hook"), noinline, used)) radio_ui_hoo
     else { s->anim -= 0.075f; if (s->anim < 0.0f) s->anim = 0.0f; s->veh = 0; }
     if (s->lastcur != cur) {
         s->lastcur = cur;
-        if (cur >= 0) {
-            if (cur < s->top) s->top = cur;
-            else if (cur >= s->top + ROWS) s->top = cur - ROWS + 1;
-        }
+        if (cur >= 0) s->top = cur - 2;
     }
     if (s->top > n - ROWS) s->top = n - ROWS;
     if (s->top < 0) s->top = 0;

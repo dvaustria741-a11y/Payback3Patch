@@ -3,7 +3,7 @@
 `radio_ui.c` is the in-game radio panel. It is compiled for arm64 (freestanding, position independent) into `assets/radio_ui.bin`
 and injected by `scripts/patch_radio_ui.py`, so CI needs no cross compiler.
 
-v2 draws sprites from the UI atlas (art: `assets/radio_v2/*.png`, cut from the ChatGPT sheets) instead of filled rectangles:
+v3 is a GTA-style top strip drawn from sprites in the UI atlas (art: `assets/radio_v3/sheet.png` + `cover.png`, cut by `make_sprites.py`; `assets/radio_v2` is the older window design):
 - `make_sprites.py` turns the art into atlas-sized sprites, packs them, and writes `sprites.h` (enum, sizes, caps, layout numbers in design units, panel 940 x 456).
 - `patch_radio_ui.py` writes the sprites into FE.amct (area `0,1752,1187x296`, asserted empty), appends a rect table to the blob and fills the cfg words (table, pause glyph atlas rect).
 - `radio_ui.c` borrows the pause glyph's table entry for every sprite slice (same trick as `tools/hud/hud.c`) and draws text with the game's text function on top.
