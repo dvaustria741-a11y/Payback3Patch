@@ -141,10 +141,10 @@ def layout(meta):
     Lo['SW_X'] = Lo['CLOSE_X'] - 14 - SWW; Lo['SW_Y'] = (72.2 - d('sw_off', 'h')) / 2
     Lo['KNOB_Y'] = Lo['SW_Y'] + (d('sw_off', 'h') - d('knob_white')) / 2
     Lo['KNOB_ON_X'] = Lo['SW_X'] + SWW - 4 - d('knob_white'); Lo['KNOB_OFF_X'] = Lo['SW_X'] + 4
-    Lo['CARD_X'], Lo['CARD_Y'], Lo['CARD_W'] = 22.0, 88.0, 580.0
+    Lo['CARD_X'], Lo['CARD_Y'], Lo['CARD_W'] = 22.0, 88.0, 520.0
     cy = Lo['CARD_Y'] + d('card', 'h') / 2
     Lo['VINYL_X'] = 30.0; Lo['VINYL_Y'] = cy - d('vinyl') / 2
-    Lo['PREV_X'] = 614.0; Lo['BTN_Y'] = cy - d('btn_prev', 'h') / 2
+    Lo['PREV_X'] = Lo['CARD_X'] + Lo['CARD_W'] + 12.0; Lo['BTN_Y'] = cy - d('btn_prev', 'h') / 2
     Lo['NEXT_X'] = Lo['PREV_X'] + d('btn_prev') + 8
     Lo['ST_X'] = Lo['NEXT_X'] + d('btn_next') + 8; Lo['ST_W'] = 918.0 - Lo['ST_X']
     Lo['LIST_X'], Lo['LIST_Y'], Lo['ROW_H'], Lo['ROW_STEP'], Lo['LIST_W'] = 22.0, 200.0, 40.0, 48.0, 832.0

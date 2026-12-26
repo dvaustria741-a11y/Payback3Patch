@@ -13,7 +13,7 @@ Same approach as the AdarshMPro mod: tap the game's own radio button in the vehi
               its own STATION button that calls 0x1c4df0.
   * 0x329ea4  `bl 0x327dcc` (frame loop) -> radio_ui_tick: frame counter, closes the panel after leaving the vehicle.
   * Panel state lives in the zero page patch_menu.py added after .bss (BSS_OLD_END + 0x500). Song pick route is the same as
-    patch_radio.py (station track = chosen song, elapsed = 0, stop stream). P3_RADIO_SWAPV=1 / P3_RADIO_SWAPT=1 swap colour byte order.
+    patch_radio.py (station track = chosen song, elapsed = 0, stop stream). P3_RADIO_SWAPV=1 swaps the sprite colour byte order, P3_RADIO_SWAPT=0 turns the text colour swap off (on by default).
 Env: P3_RADIO_UI (default 1, 0 = off).
 """
 import hashlib, json, os, shutil, struct, subprocess, sys, tempfile, zipfile
@@ -76,7 +76,7 @@ def patch_so(data, atlas):
     for k in ('rx', 'ry', 'rw', 'rh'):
         struct.pack_into('<I', blob, meta['cfg_' + k], atlas[k])
     struct.pack_into('<I', blob, meta['cfg_swapv'], 1 if os.environ.get('P3_RADIO_SWAPV') == '1' else 0)
-    struct.pack_into('<I', blob, meta['cfg_swapt'], 1 if os.environ.get('P3_RADIO_SWAPT') == '1' else 0)
+    struct.pack_into('<I', blob, meta['cfg_swapt'], 0 if os.environ.get('P3_RADIO_SWAPT') == '0' else 1)   # default 1: measured in game (orange showed blue without the swap)
     d += blob
     struct.pack_into('<QQ', d, PHDR_NOTE + 32, filesz + len(blob), filesz + len(blob))
     put(d, SITE_HUD, bl_(SITE_HUD, base))

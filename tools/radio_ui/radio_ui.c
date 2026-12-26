@@ -35,6 +35,8 @@ typedef unsigned char u8;
 #define GLYPH_FN 0x24f004u
 #define GLYPH_TABLE 0x2f99e44u
 #define GLYPH_REF 0x1a2u         /* pause glyph: its table entry is borrowed */
+#define SCOPE_GLYPH 0x2a2u       /* our own Scope icon glyph (patch_glyphs.py): atlas rect 1190,1692,135,135, used as the UV reference */
+#define ATLAS_N 2048.0f
 #define A_TX 0x5d6570u
 #define A_TY 0x5d6574u
 #define A_RW 0x2ac5db8u
@@ -49,7 +51,7 @@ typedef unsigned char u8;
 #define A_ST 0x537e358u          /* patch_menu bss zero page (0x537bed8) + 0x500 */
 
 #define LAYER 0
-#define TXT_H 28.0f              /* assumed text height in design px, used to centre text vertically */
+#define TXT_H 38.0f              /* text line box in design px (measured in game: the text's top is the y given, glyphs sit about 5 px low with 28), used to centre text vertically */
 #define DESIGN_H 941.0f
 #define PW 940.0f
 #define PH 456.0f
@@ -106,7 +108,7 @@ static void layout(Lay* l, float W, float H) {
 }
 
 /* ---- sprite drawing */
-typedef struct { volatile Glyph* g; Glyph s; const SprRect* tab; float su, sv; float f; u32 col; } Ctx;
+typedef struct { volatile Glyph* g; Glyph s; const SprRect* tab; float ou, ov, ku, kv; float f; u32 col; } Ctx;   /* UV of atlas px (x, y) = (ou + x * ku, ov + y * kv) */
 
 /* Draws the source rect (sx, sy, sw, sh in sprite pixels) of sprite `id` into the screen rect x0,y0 .. x1,y1 (edges are rounded, so neighbouring slices meet). */
 static void blit(const Ctx* c, i32 id, float sx, float sy, float sw, float sh, float x0, float y0, float x1, float y1) {
@@ -115,10 +117,10 @@ static void blit(const Ctx* c, i32 id, float sx, float sy, float sw, float sh, f
     const SprRect* r = c->tab + id;
     volatile Glyph* g = c->g;
     g->yoff = 0.0f; g->w = x1 - x0; g->h = y1 - y0;
-    g->u0 = c->s.u0 + ((float)r->x + sx - (float)cfg_rx) * c->su;
-    g->u1 = g->u0 + sw * c->su;
-    g->v0 = c->s.v0 + ((float)r->y + sy - (float)cfg_ry) * c->sv;
-    g->v1 = g->v0 + sh * c->sv;
+    g->u0 = c->ou + ((float)r->x + sx) * c->ku;
+    g->u1 = g->u0 + sw * c->ku;
+    g->v0 = c->ov + ((float)r->y + sy) * c->kv;
+    g->v1 = g->v0 + sh * c->kv;
     ((glyph_t)(libbase() + GLYPH_FN))(GLYPH_REF, c->col, x0, y0);
 }
 
@@ -233,7 +235,17 @@ static void draw_panel(const Lay* l, float e, i32 active, i32 cur, i32 n, i32 st
     c.s = *(Glyph*)c.g;
     if (!(c.s.w > 0.0f) || !(c.s.h > 0.0f) || !(cfg_rw > 0) || !(cfg_rh > 0)) return;
     c.tab = (const SprRect*)(libbase() + cfg_table);
-    c.su = (c.s.u1 - c.s.u0) / (float)cfg_rw; c.sv = (c.s.v1 - c.s.v0) / (float)cfg_rh;
+    /* UV mapping. Measured in game: scaling from the pause glyph's rect is off by about 2 % (sprites 1750+ rows down the atlas came out 8-12 px high),
+     * so the reference is our Scope glyph (known rect 1190,1692,135,135, close to the sprites). If its table entry looks like plain pixel/2048 UVs
+     * (it should) the absolute mapping x/2048 is used, else its own scale, else (Scope glyph missing) the pause glyph like before. */
+    {
+        Glyph sc = *(Glyph*)((volatile Glyph*)(libbase() + GLYPH_TABLE) + SCOPE_GLYPH);
+        float x0 = sc.u0 * ATLAS_N - 1190.0f, y0 = sc.v0 * ATLAS_N - 1692.0f, ex = (sc.u1 - sc.u0) * ATLAS_N - 135.0f, ey = (sc.v1 - sc.v0) * ATLAS_N - 135.0f;
+        x0 = x0 < 0 ? -x0 : x0; y0 = y0 < 0 ? -y0 : y0; ex = ex < 0 ? -ex : ex; ey = ey < 0 ? -ey : ey;
+        if (x0 < 4.0f && y0 < 4.0f && ex < 6.0f && ey < 6.0f) { c.ou = 0.0f; c.ov = 0.0f; c.ku = 1.0f / ATLAS_N; c.kv = 1.0f / ATLAS_N; }
+        else if (sc.u1 > sc.u0 && sc.v1 > sc.v0) { c.ku = (sc.u1 - sc.u0) / 135.0f; c.kv = (sc.v1 - sc.v0) / 135.0f; c.ou = sc.u0 - 1190.0f * c.ku; c.ov = sc.v0 - 1692.0f * c.kv; }
+        else { c.ku = (c.s.u1 - c.s.u0) / (float)cfg_rw; c.kv = (c.s.v1 - c.s.v0) / (float)cfg_rh; c.ou = c.s.u0 - (float)cfg_rx * c.ku; c.ov = c.s.v0 - (float)cfg_ry * c.kv; }
+    }
     c.f = k / SPR_S; c.col = 0xFFFFFFFFu;
     float f = c.f;
 
@@ -258,17 +270,17 @@ static void draw_panel(const Lay* l, float e, i32 active, i32 cur, i32 n, i32 st
         float cy = CARD_Y + SPR_H[SP_CARD] / SPR_S * 0.5f;
         char sb[16] = "STATION  ";
         if (active) { sb[8] = (char)('1' + (st - 4)); sb[9] = 0; } else { sb[0] = 'R'; sb[1] = 'A'; sb[2] = 'D'; sb[3] = 'I'; sb[4] = 'O'; sb[5] = ' '; sb[6] = 'O'; sb[7] = 'F'; sb[8] = 'F'; sb[9] = 0; }
-        draw_text(sb, grey, 0, ox + 98.0f * k, oy + (cy - 16.0f) * k, l);
+        draw_text(sb, grey, 0, ox + 98.0f * k, oy + (cy - 18.0f) * k, l);
         if (active && cur >= 0 && cur < n) fit_name(buf, song_name(cur), (CARD_W - 90.0f) * k, LAYER);
         else { buf[0] = 'N'; buf[1] = 'O'; buf[2] = 'N'; buf[3] = 'E'; buf[4] = 0; }
-        draw_text(buf, white, 0, ox + 98.0f * k, oy + (cy + 16.0f) * k, l);
+        draw_text(buf, white, 0, ox + 98.0f * k, oy + (cy + 18.0f) * k, l);
     }
 
     /* transport + station buttons */
     fix(&c, pressed(s, P_PREV) ? SP_BTN_PREV_P : SP_BTN_PREV, ox + PREV_X * k, oy + BTN_Y * k);
     fix(&c, pressed(s, P_NEXT) ? SP_BTN_NEXT_P : SP_BTN_NEXT, ox + NEXT_X * k, oy + BTN_Y * k);
     h3(&c, pressed(s, P_ST) ? SP_BTN_STATION_P : SP_BTN_STATION, ox + ST_X * k, oy + BTN_Y * k, ST_W * k);
-    draw_text("STATION", white, 1, ox + (ST_X + (ST_W - 50.0f) * 0.5f) * k, oy + (BTN_Y + SPR_H[SP_BTN_STATION] / SPR_S * 0.5f) * k, l);
+    draw_text("STATION", white, 1, ox + (ST_X + (ST_W - 44.0f) * 0.5f) * k, oy + (BTN_Y + SPR_H[SP_BTN_STATION] / SPR_S * 0.5f) * k, l);
 
     /* playlist header */
     draw_text("PLAYLIST", grey, 0x10, ox + 26.0f * k, oy + PL_Y * k, l);

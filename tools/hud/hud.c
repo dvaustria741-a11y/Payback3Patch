@@ -14,6 +14,7 @@ const volatile u32 cfg_rx = 0, cfg_ry = 0, cfg_rw = 0, cfg_rh = 0;              
 #define IN_VEHICLE 0x537e3d8ul /* flag kept by patch_camera_btn.py */
 #define SCOPE 0x537e480ul /* u32 state (0 hidden, 1 shown, 2 on), f32 x, y, w, h: written by tools/camera_btn/camera_btn.S */
 #define REF 0x1a2
+#define SCOPE_GLYPH 0x2a2 /* our own Scope icon glyph (patch_glyphs.py): atlas rect 1190,1692,135,135, the UV reference */
 #define SLOT 0x2faeb70ul /* i32 local slot */
 #define PEDTAB 0x2fb2d40ul /* 256 byte entries, u16 ped id at +0xc2 (or +0xc0 when +0xc2 is 0xffff) */
 #define PEDS 0x2faed38ul /* ped pointers by id (same lookup as the Scope code in camera_btn.S) */
@@ -65,7 +66,19 @@ static int health(float* frac, float* fade) {
 static void images(u32 col, float px, float py) {
     u64 b = base(); Glyph* g = (Glyph*)(b + TABLE) + REF; Glyph s = *g;
     if (!(s.w > 0) || !(s.h > 0)) return;
-    float su = (s.u1 - s.u0) / cfg_rw, sv = (s.v1 - s.v0) / cfg_rh, kx = s.w / cfg_rw, ky = s.h / cfg_rh;
+    float kx = s.w / cfg_rw, ky = s.h / cfg_rh;
+    /* UV of atlas px (x, y) = (ou + x * ku, ov + y * kv). Scaling from the pause glyph's rect is off by about 2 % (measured in game: images 1700+ rows down the atlas
+     * lose their top 5-12 rows, the health fill showed an empty strip on top), so the reference is the Scope glyph (known rect 1190,1692,135,135). If its table entry
+     * is plain pixel/2048 UVs (it should be) the absolute mapping is used, else its own scale, else (no Scope glyph) the pause glyph like before. */
+    float ou, ov, ku, kv;
+    {
+        Glyph sc = *((Glyph*)(b + TABLE) + SCOPE_GLYPH);
+        float x0 = sc.u0 * 2048.0f - 1190.0f, y0 = sc.v0 * 2048.0f - 1692.0f, ex = (sc.u1 - sc.u0) * 2048.0f - 135.0f, ey = (sc.v1 - sc.v0) * 2048.0f - 135.0f;
+        x0 = x0 < 0 ? -x0 : x0; y0 = y0 < 0 ? -y0 : y0; ex = ex < 0 ? -ex : ex; ey = ey < 0 ? -ey : ey;
+        if (x0 < 4.0f && y0 < 4.0f && ex < 6.0f && ey < 6.0f) { ou = 0.0f; ov = 0.0f; ku = 1.0f / 2048.0f; kv = 1.0f / 2048.0f; }
+        else if (sc.u1 > sc.u0 && sc.v1 > sc.v0) { ku = (sc.u1 - sc.u0) / 135.0f; kv = (sc.v1 - sc.v0) / 135.0f; ou = sc.u0 - 1190.0f * ku; ov = sc.v0 - 1692.0f * kv; }
+        else { ku = (s.u1 - s.u0) / cfg_rw; kv = (s.v1 - s.v0) / cfg_rh; ou = s.u0 - (float)cfg_rx * ku; ov = s.v0 - (float)cfg_ry * kv; }
+    }
     u32 state = *(volatile u8*)(b + IN_VEHICLE) ? 2 : 1, a = col >> 24;
     const Layer* l = (const Layer*)(b + cfg_table);
     float frac = 0, fade = 0; int hp = health(&frac, &fade);
@@ -74,8 +87,8 @@ static void images(u32 col, float px, float py) {
             if (!hp || (l->show == 5 && !(frac > 0))) continue;
             float f = l->show == 5 ? frac : 1.0f;
             g->yoff = 0; g->w = l->w * kx * f; g->h = l->h * ky;
-            g->u0 = s.u0 + ((int)l->x - (int)cfg_rx) * su; g->u1 = g->u0 + l->w * su * f;
-            g->v0 = s.v0 + ((int)l->y - (int)cfg_ry) * sv; g->v1 = g->v0 + l->h * sv;
+            g->u0 = ou + (float)l->x * ku; g->u1 = g->u0 + l->w * ku * f;
+            g->v0 = ov + (float)l->y * kv; g->v1 = g->v0 + l->h * kv;
             ((draw_t)(b + DRAW))(REF, l->rgb | ((u32)((float)a * fade) << 24), px + l->dx * s.w, py + l->dy * s.h);
             continue;
         }
@@ -83,15 +96,15 @@ static void images(u32 col, float px, float py) {
             u32 st = *(volatile u32*)(b + SCOPE); const float* p = (const float*)(b + SCOPE + 4);
             if (state != 1 || !st) continue;
             g->yoff = 0; g->w = p[2]; g->h = p[3];
-            g->u0 = s.u0 + ((int)l->x - (int)cfg_rx) * su; g->u1 = g->u0 + l->w * su;
-            g->v0 = s.v0 + ((int)l->y - (int)cfg_ry) * sv; g->v1 = g->v0 + l->h * sv;
+            g->u0 = ou + (float)l->x * ku; g->u1 = g->u0 + l->w * ku;
+            g->v0 = ov + (float)l->y * kv; g->v1 = g->v0 + l->h * kv;
             for (u32 k = 0; k < st; k++) ((draw_t)(b + DRAW))(REF, l->rgb | (a << 24), p[0], p[1]);
             continue;
         }
         if (!(l->show & state)) continue;
         g->yoff = 0; g->w = l->w * kx; g->h = l->h * ky;
-        g->u0 = s.u0 + ((int)l->x - (int)cfg_rx) * su; g->u1 = g->u0 + l->w * su;
-        g->v0 = s.v0 + ((int)l->y - (int)cfg_ry) * sv; g->v1 = g->v0 + l->h * sv;
+        g->u0 = ou + (float)l->x * ku; g->u1 = g->u0 + l->w * ku;
+        g->v0 = ov + (float)l->y * kv; g->v1 = g->v0 + l->h * kv;
         ((draw_t)(b + DRAW))(REF, l->rgb | (a << 24), px + l->dx * s.w, py + l->dy * s.h);
     }
     *g = s;

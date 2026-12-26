@@ -2,9 +2,9 @@
   "images": [
     {
       "png": "health_fill.png",
-      "height": 19,
+      "height": 21,
       "dx": 1.33,
-      "dy": 3.39,
+      "dy": 3.38,
       "show": "health_fill",
       "rgb": "E58AA5"
     },

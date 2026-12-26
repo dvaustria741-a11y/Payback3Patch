@@ -40,7 +40,7 @@ The build copies every PNG and `hud.json` from `assets/hud/` untouched into `bas
 ## How it works (read from v3.0.5 libpayback3.so)
 - Glyph draw `0x24f004(id, abgr, x, y)`; loaded glyph table `0x2f99e44`, 28 bytes each: yoff, u0, v0, u1, v1, w, h.
 - Hooks chain onto the pause-button draws `0x201210` / `0x2011e4` (after `patch_camera_btn.py`, which keeps the in-vehicle flag `0x537e3d8`).
-- UVs are derived from the pause glyph `0x1a2`, whose entry is borrowed for each draw and restored.
+- The pause glyph `0x1a2`'s entry is borrowed for each draw and restored. Its UVs are NOT used as the scale: that was off by about 2 % (measured in game, images 1700+ rows down the atlas lost their top 5-12 rows, e.g. the health fill showed an empty strip on top). The UV reference is the Scope glyph `0x2a2` (known rect 1190,1692,135,135): if its entry is plain pixel/2048 UVs the image UV is `x/2048`, `y/2048`, else the Scope entry's own scale, else the pause glyph as before. Same code in `tools/hud/hud.c` and `tools/radio_ui/radio_ui.c`.
 - Free atlas area: x 0, y 1690, 1187 x 358 (all layers must fit; the Scope icon sits right of it at 1190,1692, see `patch_glyphs.py`; `patch_radio_atlas.py`, not in the build, uses the same area).
 - `tools/hud/hud.c` changed? Run `python3 tools/hud/build.py` and commit `assets/hud_images.*`.
 

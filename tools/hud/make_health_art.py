@@ -49,7 +49,7 @@ H, W = round(Hs * SCALE), round(Ws * SCALE); sx, sy = W / Ws, H / Hs
 frame = Image.fromarray(t).resize((W, H), Image.LANCZOS)
 fa = np.array(frame); fa[fa[..., 3] < 12] = 0; frame = Image.fromarray(fa)
 fx0 = int(np.floor(ix0 * sx)) - 1; fx1 = int(np.ceil((ix1 + 1) * sx)) + 1
-fy0 = int(np.floor(iy0 * sy)) - 1; fy1 = int(np.ceil((iy1 + 1) * sy)) + 1
+fy0 = int(np.floor(iy0 * sy)) - 2; fy1 = int(np.ceil((iy1 + 1) * sy)) + 2   # 2 px under the outline top and bottom (was 1): still hidden by the frame, covers the whole inside
 fill = Image.fromarray(np.full((fy1 - fy0, fx1 - fx0, 4), 255, np.uint8))
 frame.save(os.path.join(ROOT, 'assets', 'hud', 'health_frame.png')); fill.save(os.path.join(ROOT, 'assets', 'hud', 'health_fill.png'))
 dx = OLD_DX - PAD / 100.0; dy = OLD_DY - LIFT - PAD / 100.0
