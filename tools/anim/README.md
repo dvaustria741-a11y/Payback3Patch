@@ -7,3 +7,5 @@ Jump while moving (libpayback3.so v3.0.4): the character anim fn (0x124a90) appe
 per-character jump event's "standing still" byte (entry+0x10, set at 0x362f9c by `cset w8,lt`). `scripts/patch_jump.py` stores 1 there.
 
 Knife (held-weapon state 0, clip 50): `make_knife.py <male.dat> <ped.ifp> <knife.ifp> assets/knife_slash.bin` makes the pack slash, then `make_attacks.py <male.dat> assets/knife_slash.bin assets/knife.bin knife_preview.png` adds backhand, stab and overhead (4 x 30 frames). `scripts/patch_knife.py` plays one per attack; idle arms are stock.
+
+Parkour (slot 35): `make_parkour.py <male.dat> assets/jump_run.bin assets/climb.bin [preview.png]` builds reach/hang/pull/stand/vault from scratch with `parkour_pose.py` (segment-angle poses solved onto the skeleton, forward = -y, up = +z).
