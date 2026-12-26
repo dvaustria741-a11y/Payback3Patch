@@ -18,6 +18,6 @@ Code: `tools/climb/climb.c` (build: `python3 tools/climb/build.py`, clang-18 + l
 - Facing: the desired-move vector (+0x4f0/+0x4f8) is zeroed every tick of the climb, so the stick does not turn the character (emulated only; if it still turns, the facing is read from another field).
 - State: `air` appended after `hang`.
 
-## v6: running climb (no jump)
-- Trigger: on the ground, speed > 0.06 m/tick (+0x210/+0x218), stick pushing the way we move (+0x4f0/+0x4f8), wall within 0.95 m straight ahead, top 0.95-2.0 m above the ground with the same top/room checks as the jump climb. Only straight ahead (no angle tries), so running along a wall does not trigger it.
-- Motion: `State.quick`: path/clip rate 1.3 instead of 0.8, and no hang: after the reach (frame ~30) the clip jumps to the hang->pull bridge frame 55 and plays the pull-up and stand straight away (about 1 s from wall to standing). Uses the existing clip frames (no new bone data: the GTA pack is not in the repo); `tools/climb/test_run.py` emulates it.
+## v6: running jump climb
+- A jump while running (horizontal speed > 0.06 m/tick at the jump start) sets `State.quick`: the climb starts in the leap (clip frame 16, skipping the crouch) and plays at rate 1.3 instead of 0.8 (about 50 ticks from reach to standing, plus the hang wait). The hang still waits for Jump. A standing jump is unchanged. There is no climb without a jump (an earlier try with that was removed).
+- Uses the existing clip frames; no new bone data (the GTA pack is not in the repo). `RUNV=0.09 python3 tools/climb/test_climb.py 1.6` emulates the running jump.

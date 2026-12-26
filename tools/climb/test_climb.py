@@ -74,7 +74,7 @@ mu.mem_write(PED + 0x600, struct.pack('<h', 100))
 setf(PED + 0x1cc, *pos)
 # tick 0: jump started toward +z
 setf(PED + 0x210, 0, 0.0978, 0); mu.mem_write(PED + 0x214, struct.pack('<I', 0x3dc80577)); setf(PED + 0x210, 0.0); mu.mem_write(PED + 0x214, struct.pack('<I', 0x3dc80577))
-setf(PED + 0x218, 0.0)
+setf(PED + 0x218, float(os.environ.get("RUNV", "0")))
 VEC = STK + 0x1000; setf(VEC, 0, 0, 0.08)    # desired move vector (+z, "x,y,z" order irrelevant: x,z used at +0x4f0/+0x4f8)
 setf(VEC, 0.0, 0.0, 0.08); mu.mem_write(VEC + 8, struct.pack('<f', 0.0)); setf(VEC, 0.0, 0.08, 0.0)
 # game stores [x1]->+0x4f0 (8 bytes) and [x1+8]->+0x4f8: x,z in words 0 and 2 of the vec -> put z=0.08 in word 2? +0x4f8 is third word
