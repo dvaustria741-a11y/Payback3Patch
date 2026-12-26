@@ -83,6 +83,9 @@ def tick():
     call(AT + sym['hook_tick'], {UC_ARM64_REG_X0: PED, UC_ARM64_REG_X1: VEC})
     return list(getf(PED + 0x1cc)), list(getf(PED + 0x210))
 st = lambda: struct.unpack('<IIII', mu.mem_read(ST, 16))
+mu.mem_write(PED + 0x4c0, struct.pack('<I', 1))
+mu.mem_write(PED + 0x214, struct.pack('<f', 0.0)); tick()          # grounded tick before the jump
+mu.mem_write(PED + 0x214, struct.pack('<I', 0x3dc80577))
 vel = None
 path = []
 for t in range(500):
