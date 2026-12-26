@@ -2,7 +2,8 @@
  * Chains onto two sites that patch_radio_ui.py already redirects (the target of the existing `bl` is read at patch time and stored in cfg_next_*):
  *   hook_hud   0x215230  vehicle HUD draw (x0 = the vehicle, x1): runs the previous hook, then draws the HELMET button (text), handles its tap,
  *              gives back part of the health lost while the helmet is on, and prints a probe line (vehicle type bytes) so the bike rule can be read from a device.
- *   hook_tick  0x329ea4  frame loop: runs the previous hook, switches the helmet off when the in-vehicle flag (0x537e3d8, patch_camera_btn.py) is clear.
+ *   hook_tick  0x329ea4  frame loop: runs the previous hook, switches the helmet off when the local ped is no longer driving.
+ * Driving = the game's own test in 0x26be3c: ped+0x648 (vehicle) is not null and the byte at ped+0x7e4 is 2. All ped/vehicle reads are fault-safe (pipe + EFAULT, like tools/hud/hud.c).
  * Game data (lib-relative, all read from the lib): TX/TY tap 0x5d6570/74 (-1 none), RW/RH render size 0x2ac5db8/bc, pause byte 0x2f54645, TEXT 0x22f308, MEAS 0x22eb58,
  *   CLICK 0x1caa50 (0x20, 0xac44), local ped: slot 0x2faeb70, table 0x2fb2d40 (256 byte entries, u16 id at +0xc2, or +0xc0 when +0xc2 is 0xffff), pointers 0x2faed38,
  *   ped health i16 at +0x600, ped vehicle pointer at +0x648 (read in 0x26bd6c), vehicle+0x18 = type info.
@@ -17,7 +18,6 @@ const volatile u32 cfg_vaddr = 0, cfg_next_hud = 0, cfg_next_tick = 0;
 #define TEXT_FN 0x22f308ul
 #define MEAS_FN 0x22eb58ul
 #define CLICK_FN 0x1caa50ul
-#define INVEH 0x537e3d8ul
 #define ST 0x537e558ul
 #define SLOT 0x2faeb70ul
 #define PEDTAB 0x2fb2d40ul
@@ -25,7 +25,7 @@ const volatile u32 cfg_vaddr = 0, cfg_next_hud = 0, cfg_next_tick = 0;
 #define HP_OFF 0x600
 #define GIVE_NUM 2   /* gives back 2/5 of each loss */
 #define GIVE_DEN 5
-typedef struct { u32 on; i32 last; u64 ped; } State;
+typedef struct { u32 on; i32 last; u64 ped; i32 rfd, wfd; } State;   /* rfd/wfd = pipe fds + 1 (0 = not created) */
 typedef void (*text_t)(i32, const char*, u32, i32, float, float);
 typedef float (*meas_t)(i32, const char*, u32);
 typedef void (*click_t)(u32, u32);
@@ -36,15 +36,35 @@ int hook_tick(void);
 static u64 base(void) { u64 p; __asm__("adr %0, cfg_vaddr" : "=r"(p)); return p - cfg_vaddr; }
 static u32 col(u32 a, u32 r, u32 g, u32 b) { return (a << 24) | (b << 16) | (g << 8) | r; }   /* text colour byte order measured in game (cfg_swapt default 1 in radio_ui.c) */
 
-static u64 local_ped(u64 b) {
+static long sys(long n, long a, long b, long c, long d) {
+    register long x8 __asm__("x8") = n, x0 __asm__("x0") = a, x1 __asm__("x1") = b, x2 __asm__("x2") = c, x3 __asm__("x3") = d;
+    __asm__ volatile("svc 0" : "+r"(x0) : "r"(x8), "r"(x1), "r"(x2), "r"(x3) : "memory", "cc");
+    return x0;
+}
+/* Fault-safe read: the kernel copies the bytes into a non-blocking pipe, a bad address gives EFAULT instead of a crash. */
+static int safe_read(volatile State* s, const void* src, void* dst, long n) {
+    if (!s->rfd || !s->wfd) {
+        int fd[2]; if (sys(59, (long)fd, 04000, 0, 0) < 0) return 0;      /* pipe2(O_NONBLOCK) */
+        s->rfd = fd[0] + 1; s->wfd = fd[1] + 1;
+    }
+    if (sys(64, s->wfd - 1, (long)src, n, 0) != n) return 0;               /* write(wfd, src, n) */
+    return sys(63, s->rfd - 1, (long)dst, n, 0) == n;                       /* read(rfd, dst, n) */
+}
+
+/* Local ped pointer (0 = none) and, when it is driving, its vehicle. */
+static u64 local_ped(u64 b, volatile State* s, u64* veh) {
+    *veh = 0;
     i32 slot = *(volatile i32*)(b + SLOT);
-    if (slot < 0 || slot > 255) return 0;
+    if (slot < 0 || slot > 15) return 0;
     const u8* e = (const u8*)(b + PEDTAB + (u64)slot * 256);
     u32 id = *(const volatile u16*)(e + 0xc2);
     if (id == 0xffff) id = *(const volatile u16*)(e + 0xc0);
     if (id & 0x8000) return 0;
-    u64 p = *(volatile u64*)(b + PEDS + (u64)id * 8);
+    u64 p = 0;
+    if (!safe_read(s, (const void*)(b + PEDS + (u64)id * 8), &p, 8)) return 0;
     if (p < 0x10000 || (p & 7) || (p >> 47)) return 0;
+    u64 v = 0; u8 st = 0;
+    if (safe_read(s, (const void*)(p + 0x648), &v, 8) && safe_read(s, (const void*)(p + 0x7e4), &st, 1) && v && st == 2) *veh = v;
     return p;
 }
 
@@ -57,15 +77,17 @@ static int itoa_(char* o, int v) {
     o[k] = 0; return k;
 }
 
-int __attribute__((section(".text.first"), noinline, used)) hook_hud(void* veh, void* a1) {
+int __attribute__((section(".text.first"), noinline, used)) hook_hud(void* v0, void* a1) {
     u64 b = base();
-    int r = ((hud_t)(b + cfg_next_hud))(veh, a1);
+    int r = ((hud_t)(b + cfg_next_hud))(v0, a1);
     float W = *(volatile float*)(b + A_RW), H = *(volatile float*)(b + A_RH);
-    if (!veh || *(volatile u8*)(b + A_PAUSE) || !(W > 200.0f && H > 200.0f)) return r;
+    if (*(volatile u8*)(b + A_PAUSE) || !(W > 200.0f && H > 200.0f)) return r;
     volatile State* s = (volatile State*)(b + ST);
+    u64 veh; u64 p = local_ped(b, s, &veh);
+    if (!veh) { s->on = 0; s->ped = 0; return r; }      /* the button exists only while driving */
     text_t text = (text_t)(b + TEXT_FN); meas_t meas = (meas_t)(b + MEAS_FN);
     const char* label = s->on ? "HELMET ON" : "HELMET OFF";
-    float x = W * 0.03f, y = H * 0.40f, h = H * 0.07f;
+    float x = W * 0.03f, y = H * 0.47f, h = H * 0.07f;
     float w = meas(0, label, 0) + 24.0f;
     i32 tx = *(volatile i32*)(b + A_TX);
     if (tx >= 0) {
@@ -79,20 +101,21 @@ int __attribute__((section(".text.first"), noinline, used)) hook_hud(void* veh, 
     }
     text(0, label, s->on ? col(255, 90, 230, 90) : col(255, 230, 230, 230), 0, x, y);
     /* probe: type info bytes of the vehicle, to tell a bike from a car (read on a device, removed once the rule is known) */
-    u64 ti = *(volatile u64*)((u64)veh + 0x18);
-    if (ti >= 0x10000 && !(ti & 7) && !(ti >> 47)) {
+    u64 ti = 0; u8 q0 = 0, q1 = 0, q2 = 0;
+    if (safe_read(s, (const void*)(veh + 0x18), &ti, 8) && ti >= 0x10000 && !(ti & 7) && !(ti >> 47)
+        && safe_read(s, (const void*)(ti + 0x4a0), &q0, 1) && safe_read(s, (const void*)(ti + 0x4b6), &q1, 1) && safe_read(s, (const void*)(ti + 0x41), &q2, 1)) {
         char buf[48]; int k = 0;
         buf[k++] = 'V'; buf[k++] = ' ';
-        k += itoa_(buf + k, *(volatile u8*)(ti + 0x4a0)); buf[k++] = ' ';
-        k += itoa_(buf + k, *(volatile u8*)(ti + 0x4b6)); buf[k++] = ' ';
-        k += itoa_(buf + k, *(volatile u8*)(ti + 0x41)); buf[k] = 0;
+        k += itoa_(buf + k, q0); buf[k++] = ' ';
+        k += itoa_(buf + k, q1); buf[k++] = ' ';
+        k += itoa_(buf + k, q2); buf[k] = 0;
         text(0, buf, col(255, 255, 200, 60), 0, x, y + h);
     }
-    if (s->on) {
-        u64 p = local_ped(b);
-        if (p) {
-            volatile i16* hp = (volatile i16*)(p + HP_OFF);
-            i32 hv = *hp;
+    if (s->on && p) {
+        volatile i16* hp = (volatile i16*)(p + HP_OFF);
+        i16 hs = 0;
+        if (safe_read(s, (const void*)hp, &hs, 2)) {
+            i32 hv = hs;
             if (s->ped != p) { s->ped = p; s->last = hv; }
             else {
                 if (hv < s->last && hv > 0) {
@@ -102,13 +125,13 @@ int __attribute__((section(".text.first"), noinline, used)) hook_hud(void* veh, 
                 }
                 s->last = hv;
             }
-        } else s->ped = 0;
+        }
     } else s->ped = 0;
     return r;
 }
 
 int __attribute__((noinline, used)) hook_tick(void) {
-    u64 b = base();
-    if (!*(volatile u8*)(b + INVEH)) { volatile State* s = (volatile State*)(b + ST); s->on = 0; s->ped = 0; }
+    u64 b = base(); volatile State* s = (volatile State*)(b + ST);
+    if (s->on) { u64 veh; local_ped(b, s, &veh); if (!veh) { s->on = 0; s->ped = 0; } }
     return ((tick_t)(b + cfg_next_tick))();
 }

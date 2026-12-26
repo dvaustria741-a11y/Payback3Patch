@@ -48,8 +48,21 @@ mu.mem_write(BASE + 0x2faed38 + 5 * 8, struct.pack('<Q', ped))   # NB: runtime c
 mu.mem_write(ped + 0x600, struct.pack('<h', 100))
 mu.mem_write(HEAP + 0x2000 + 0x18, struct.pack('<Q', HEAP + 0x3000))   # veh+0x18 -> type info
 mu.mem_write(HEAP + 0x3000 + 0x4a0, b'\x07'); mu.mem_write(HEAP + 0x3000 + 0x4b6, b'\x01'); mu.mem_write(HEAP + 0x3000 + 0x41, b'\x00')
-mu.mem_write(BASE + 0x537e3d8, b'\x01')
+mu.mem_write(ped + 0x648, struct.pack('<Q', HEAP + 0x2000)); mu.mem_write(ped + 0x7e4, b'\x02')
 
+PIPE = bytearray()
+def intr(uc, no, ud):
+    n = uc.reg_read(UC_ARM64_REG_X8); a0, a1, a2 = (uc.reg_read(UC_ARM64_REG_X0 + i) for i in range(3))
+    r = 0
+    if n == 59: uc.mem_write(a0, struct.pack('<ii', 3, 4))
+    elif n == 64:
+        try: PIPE.extend(uc.mem_read(a1, a2)); r = a2
+        except UcError: r = (-14) & 0xffffffffffffffff
+    elif n == 63:
+        k = bytes(PIPE[:a2]); del PIPE[:a2]; uc.mem_write(a1, k); r = len(k)
+    else: raise AssertionError('syscall %d' % n)
+    uc.reg_write(UC_ARM64_REG_X0, r)
+mu.hook_add(UC_HOOK_INTR, intr)
 def call(addr, *args):
     for i, a in enumerate(args): mu.reg_write(UC_ARM64_REG_X0 + i, a)
     mu.reg_write(UC_ARM64_REG_SP, STK + 0x8000); mu.reg_write(UC_ARM64_REG_X30, BASE + STUB + 0x80)
@@ -62,13 +75,17 @@ on = lambda: struct.unpack('<I', bytes(mu.mem_read(BASE + 0x537e558, 4)))[0]
 hp = lambda: struct.unpack('<h', bytes(mu.mem_read(ped + 0x600, 2)))[0]
 VEH = HEAP + 0x2000
 call(hud, VEH, 0); assert on() == 0
-# tap on the button: x = 2000*0.03 = 60, y = 1000*0.40 = 400
-wi(0x5d6570, 70); wi(0x5d6574, 410); call(hud, VEH, 0); assert on() == 1, on(); assert struct.unpack('<i', bytes(mu.mem_read(BASE + 0x5d6570, 4)))[0] == -1
+# tap on the button: x = 2000*0.03 = 60, y = 1000*0.47 = 470
+wi(0x5d6570, 70); wi(0x5d6574, 480); call(hud, VEH, 0); assert on() == 1, on(); assert struct.unpack('<i', bytes(mu.mem_read(BASE + 0x5d6570, 4)))[0] == -1
 call(hud, VEH, 0); assert hp() == 100
 mu.mem_write(ped + 0x600, struct.pack('<h', 80)); call(hud, VEH, 0)       # lost 20 -> give back 8
 assert hp() == 88, hp()
 mu.mem_write(ped + 0x600, struct.pack('<h', 0)); call(hud, VEH, 0); assert hp() == 0     # death is not undone
-call(tick, ); assert on() == 1
-mu.mem_write(BASE + 0x537e3d8, b'\x00'); call(tick); assert on() == 0
+call(tick); assert on() == 1
+mu.mem_write(ped + 0x7e4, b'\x00'); call(tick); assert on() == 0          # got off: helmet off
+mu.mem_write(ped + 0x7e4, b'\x02'); call(hud, VEH, 0); assert on() == 0
+mu.mem_write(ped + 0x7e4, b'\x00'); wi(0x5d6570, 70); wi(0x5d6574, 480); call(hud, VEH, 0); assert on() == 0   # on foot: no button, tap ignored
+mu.mem_write(ped + 0x7e4, b'\x02')
 wi(0x5d6570, 5); wi(0x5d6574, 5); call(hud, VEH, 0); assert on() == 0
+mu.mem_write(ped + 0x648, struct.pack('<Q', 0)); wi(0x5d6570, 70); wi(0x5d6574, 480); call(hud, VEH, 0); assert on() == 0
 print('helmet test OK')
