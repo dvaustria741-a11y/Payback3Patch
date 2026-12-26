@@ -83,8 +83,8 @@ mu.mem_write(BASE + ent + 0xc0, struct.pack('<H', 6)); drive(1)
 # tap on the button: x = 2000*0.9488 = 1897, y = 1000*0.343 = 343, size 16 x 16 (stub)
 wi(0x5d6570, 1900); wi(0x5d6574, 350); call(hud, VEH, 0); assert on() == 1, on(); assert struct.unpack('<i', bytes(mu.mem_read(BASE + 0x5d6570, 4)))[0] == -1
 call(hud, VEH, 0); assert hp() == 100
-mu.mem_write(ped + 0x600, struct.pack('<h', 80)); call(hud, VEH, 0)       # lost 20 -> give back 8
-assert hp() == 88, hp()
+mu.mem_write(ped + 0x600, struct.pack('<h', 80)); call(hud, VEH, 0)       # lost 20 -> give back 5 (1/4)
+assert hp() == 85, hp()
 mu.mem_write(ped + 0x600, struct.pack('<h', 0)); call(hud, VEH, 0); assert hp() == 0     # death is not undone
 call(tick); assert on() == 1
 drive(0); call(tick); assert on() == 0          # got off: helmet off

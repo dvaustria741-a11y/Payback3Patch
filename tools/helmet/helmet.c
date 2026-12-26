@@ -30,8 +30,8 @@ const volatile u32 cfg_vaddr = 0, cfg_next_hud = 0, cfg_next_tick = 0;
 #define PEDTAB 0x2fb2d40ul
 #define PEDS 0x2faed38ul
 #define HP_OFF 0x600
-#define GIVE_NUM 2   /* gives back 2/5 of each loss */
-#define GIVE_DEN 5
+#define GIVE_NUM 1   /* gives back 1/4 of each loss (was 2/5, too strong) */
+#define GIVE_DEN 4
 typedef struct { u32 on; i32 last; u64 ped; i32 rfd, wfd; u32 pedid; } State;   /* pedid = (ped object id seen on foot) + 1, 0 = unknown */   /* rfd/wfd = pipe fds + 1 (0 = not created) */
 typedef void (*text_t)(i32, const char*, u32, i32, float, float);
 typedef void (*glyph_t)(u32, u32, float, float);   /* 0x24f004(id, abgr colour, x, y), as in tools/camera_btn/camera_btn.S */
