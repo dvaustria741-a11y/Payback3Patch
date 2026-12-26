@@ -23,6 +23,9 @@ const volatile u32 cfg_vaddr = 0, cfg_next_hud = 0, cfg_next_tick = 0;
 #define CLICK_FN 0x1caa50ul
 #define ST 0x537e558ul
 #define INVEH 0x537e3d8ul   /* in-vehicle flag byte written by patch_camera_btn.py's camera-setting selector hooks */
+#ifndef HELMET_DIAG
+#define HELMET_DIAG 0   /* 1 = yellow diagnostic lines at the left (ids, type info dump) */
+#endif
 #define SLOT 0x2faeb70ul
 #define PEDTAB 0x2fb2d40ul
 #define PEDS 0x2faed38ul
@@ -100,6 +103,7 @@ int __attribute__((section(".text.first"), noinline, used)) hook_hud(void* v0, v
         c0 = *(const volatile u16*)(e + 0xc0); c2 = *(const volatile u16*)(e + 0xc2);
         o0 = obj_of(b, s, c0); o2 = obj_of(b, s, c2);
     }
+#if HELMET_DIAG
     /* ---- diagnostic lines (yellow, left, under the health bar): read them in a screenshot on foot / in a car / on a bike ---- */
     {
         char buf[64]; int k; float dy = H * 0.045f, yy = H * 0.47f, dx = W * 0.03f; u32 yc = col(255, 255, 200, 60);
@@ -118,7 +122,16 @@ int __attribute__((section(".text.first"), noinline, used)) hook_hud(void* v0, v
         k = 0; buf[k++] = 'O'; buf[k++] = ':'; k += puthex(buf + k, o0); buf[k] = 0;
         text(0, buf, yc, 0, dx, yy + dy * 3.0f);
     }
-    if (!flag) { s->on = 0; s->ped = 0; if (c0 != 0xffff && o0) s->pedid = c0 + 1; return r; }      /* the button exists only while the game says we are in a vehicle */
+#endif
+    if (!flag) { s->on = 0; s->ped = 0; if (c0 != 0xffff && o0) s->pedid = c0 + 1; return r; }
+    /* bike test, measured in game: the vehicle's type info (object +0x18) has byte +0x41 == 0 (a vehicle; peds have 1) and byte +0x4a0 == 7 on both bikes (police, sport), 0 on a car */
+    {
+        u64 ti = 0; u8 kind = 1, cls = 0;
+        int bike = o0 && safe_read(s, (const void*)(o0 + 0x18), &ti, 8) && ti >= 0x10000
+                   && safe_read(s, (const void*)(ti + 0x41), &kind, 1) && kind == 0
+                   && safe_read(s, (const void*)(ti + 0x4a0), &cls, 1) && cls == 7;
+        if (!bike) { s->on = 0; s->ped = 0; return r; }      /* the button exists only on a bike */
+    }
     float x = W * 0.9425f, y = H * 0.343f;   /* right column, directly under the money; same x as the Camera button */
     float w = ((gdim_t)(b + GW_FN))(HELMET_GLYPH), h = ((gdim_t)(b + GH_FN))(HELMET_GLYPH);
     if (!(w > 1.0f && h > 1.0f)) { w = 100.0f; h = 100.0f; }

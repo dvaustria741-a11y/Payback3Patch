@@ -4,7 +4,7 @@ import hashlib, json, os, subprocess, sys, tempfile
 from elftools.elf.elffile import ELFFile
 H = os.path.dirname(os.path.abspath(__file__)); A = os.path.join(H, '..', '..', 'assets')
 t = tempfile.mkdtemp(); elf, raw = t + '/m.elf', t + '/m.bin'
-flags = '-O2 -mcmodel=tiny -fno-pic -fno-plt -ffreestanding -fno-builtin -fno-stack-protector -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-jump-tables -nostdlib -static -Wall'
+flags = '-O2 -mcmodel=tiny -fno-pic -fno-plt -ffreestanding -fno-builtin -fno-stack-protector -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-jump-tables -nostdlib -static -Wall -DHELMET_DIAG=' + os.environ.get('HELMET_DIAG', '0')
 subprocess.check_call([sys.executable, '-m', 'ziglang', 'cc', '-target', 'aarch64-freestanding-none', *flags.split(), '-Wl,-T,' + H + '/link.ld', '-Wl,--build-id=none', '-o', elf, H + '/helmet.c'], stderr=subprocess.DEVNULL)
 subprocess.check_call([sys.executable, '-m', 'ziglang', 'objcopy', '-O', 'binary', elf, raw])
 sym = {s.name: s['st_value'] for s in ELFFile(open(elf, 'rb')).get_section_by_name('.symtab').iter_symbols() if s.name.startswith(('cfg_', 'hook_'))}

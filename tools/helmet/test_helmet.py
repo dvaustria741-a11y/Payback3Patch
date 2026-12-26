@@ -93,4 +93,7 @@ drive(0); wi(0x5d6570, 1900); wi(0x5d6574, 350); call(hud, VEH, 0); assert on() 
 drive(1)
 wi(0x5d6570, 5); wi(0x5d6574, 5); call(hud, VEH, 0); assert on() == 0
 drive(0); wi(0x5d6570, 1900); wi(0x5d6574, 350); call(hud, VEH, 0); assert on() == 0
+# a car (type info +0x4a0 == 0) gets no button and no helmet
+mu.mem_write(HEAP + 0x3000 + 0x4a0, b'\x00'); drive(1); wi(0x5d6570, 1900); wi(0x5d6574, 350); call(hud, VEH, 0); assert on() == 0
+mu.mem_write(HEAP + 0x3000 + 0x4a0, b'\x07'); call(hud, VEH, 0); assert on() == 1      # the tap toggles again on a bike
 print('helmet test OK')
