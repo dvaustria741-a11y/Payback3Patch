@@ -111,6 +111,10 @@ python3 "$ROOT/scripts/patch_helmet_shop.py" "$WORK/stage/split_config.arm64_v8a
 # and after patch_menu.py (appends to the cave), before patch_licm.py. P3_HELMET=0 disables.
 python3 "$ROOT/scripts/patch_helmet.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
+# Parkour / climbing: vault low walls, climb ledges (tools/climb/climb.c; clip frames come from patch_anim.py). Appends to the patch_menu cave, so it runs after patch_menu.py
+# and before patch_licm.py. P3_CLIMB=0 disables (also in patch_anim.py).
+python3 "$ROOT/scripts/patch_climb.py" "$WORK/stage/split_config.arm64_v8a.apk"
+
 # FPS BOOST data (v3.0.4 only): replacement shader modules (fewer cloud march steps + loop-invariant hoisting) appended to the end of the patch_menu cave, so it
 # must run last of the lib patches and after patch_shaders.py (it reads the final Shaders.pack). Needs spirv-tools. P3_LICM=0 disables (also removes the row).
 python3 "$ROOT/scripts/patch_licm.py" "$WORK/stage/base.apk" "$WORK/stage/split_config.arm64_v8a.apk"

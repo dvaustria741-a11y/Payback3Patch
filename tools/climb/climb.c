@@ -1,0 +1,158 @@
+/* Parkour / climbing (v1). Freestanding C, built by build.py -> assets/climb_code.bin, installed by scripts/patch_climb.py. See docs/CLIMB.md.
+ *  hook_tick  (asm, at 0x2d8260, replaces `bl 0x364ac8`): does what 0x364ac8 does (stores the desired-move vector), then saves every register and runs climb_tick_c(ped).
+ *  hook_anim  (at 0x127314, replaces `bl 0x364adc`, the moving-jump layer builder): while the local ped climbs it returns clip 35 with weight 1 and
+ *             phase = frame/8 (frame f of the slot-35 clip, see tools/anim/make_climb.py); otherwise it calls the real builder.
+ * Trigger: the game's own jump just started (velocity y == the jump constant) while a low wall / ledge is straight ahead.
+ * Motion: every tick the ped velocity is set so the ped follows a key-framed path (closed loop on the real position, collisions stay on). */
+typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; typedef unsigned long u64; typedef int i32; typedef short i16; typedef signed char i8;
+const volatile u32 cfg_vaddr = 0;
+#define ST 0x537ed00ul
+#define SLOT 0x2faeb70ul
+#define PEDTAB 0x2fb2d40ul
+#define PEDS 0x2faed38ul
+#define RAY_STATIC 0x50eec8ul   /* float (vec3* origin, vec3* dir, void** hit, s0=tmin, s1=tmax) -> hit t (>= tmax = miss) */
+#define ANIM_ORIG 0x364adcul
+#define CLIP 35
+#define JUMP_VY 0x3dc80577u
+#define F_REACH 9
+#define F_HANG 31
+#define F_PULL 57
+#define F_STAND_END 118
+#define F_VAULT 119
+#define F_VAULT_END 140
+typedef struct { u32 mode, ticks, cool, vault; u64 ped; i32 rfd, wfd; float f, off;
+                 float kf[7], kx[7], kz[7], ky[7]; u32 nk; } State;
+typedef float (*ray_t)(float*, float*, void**, float, float);
+typedef u32 (*anim_t)(void*, float*, float*);
+u32 hook_anim(void* ped, float* ph, float* wt);
+void climb_tick_c(u64 ped);
+static u64 base(void) { u64 p; __asm__("adr %0, cfg_vaddr" : "=r"(p)); return p - cfg_vaddr; }
+static long sys(long n, long a, long b, long c, long d) {
+    register long x8 __asm__("x8") = n, x0 __asm__("x0") = a, x1 __asm__("x1") = b, x2 __asm__("x2") = c, x3 __asm__("x3") = d;
+    __asm__ volatile("svc 0" : "+r"(x0) : "r"(x8), "r"(x1), "r"(x2), "r"(x3) : "memory", "cc");
+    return x0;
+}
+static int safe_read(volatile State* s, const void* src, void* dst, long n) {   /* fault-safe read through a pipe (EFAULT instead of a crash) */
+    if (!s->rfd || !s->wfd) { int fd[2]; if (sys(59, (long)fd, 04000, 0, 0) < 0) return 0; s->rfd = fd[0] + 1; s->wfd = fd[1] + 1; }
+    if (sys(64, s->wfd - 1, (long)src, n, 0) != n) return 0;
+    return sys(63, s->rfd - 1, (long)dst, n, 0) == n;
+}
+static u64 local_ped(u64 b, volatile State* s) {
+    i32 slot = *(volatile i32*)(b + SLOT);
+    if (slot < 0 || slot > 15) return 0;
+    const u8* e = (const u8*)(b + PEDTAB + (u64)slot * 256);
+    u32 id = *(const volatile u16*)(e + 0xc2);
+    if (id == 0xffff) id = *(const volatile u16*)(e + 0xc0);
+    if (id & 0x8000) return 0;
+    u64 p = 0;
+    if (!safe_read(s, (const void*)(b + PEDS + (u64)id * 8), &p, 8)) return 0;
+    if (p < 0x10000 || (p & 7) || (p >> 47)) return 0;
+    return p;
+}
+static float sqrt_(float x) { float r; __asm__("fsqrt %s0, %s1" : "=w"(r) : "w"(x)); return r; }
+static float fabs_(float x) { return x < 0 ? -x : x; }
+/* world ray: returns t (tmax when nothing), normal in n[3] */
+static float ray(u64 b, volatile State* s, float ox, float oy, float oz, float dx, float dy, float dz, float tmax, float* n) {
+    float o[3] = {ox, oy, oz}, d[3] = {dx, dy, dz}; void* tri = 0;
+    float t = ((ray_t)(b + RAY_STATIC))(o, d, &tri, 0.0f, tmax);
+    n[0] = 0; n[1] = 1; n[2] = 0;
+    if (!(t < tmax) || !(t >= 0.0f)) return tmax;
+    if (tri) { float h[3]; if (safe_read(s, (const u8*)tri + 4, h, 12)) { n[0] = h[0]; n[1] = h[1]; n[2] = h[2]; } }
+    return t;
+}
+static void key(volatile State* s, float f, float x, float y, float z) { u32 i = s->nk++; s->kf[i] = f; s->kx[i] = x; s->ky[i] = y; s->kz[i] = z; }
+static void target(volatile State* s, float f, float* x, float* y, float* z) {
+    u32 i = 1;
+    while (i < s->nk - 1 && f > s->kf[i]) i++;
+    float f0 = s->kf[i - 1], f1 = s->kf[i], u = (f - f0) / (f1 - f0);
+    if (u < 0) u = 0; if (u > 1) u = 1;
+    u = u * u * (3.0f - 2.0f * u);               /* smoothstep per segment */
+    *x = s->kx[i - 1] + (s->kx[i] - s->kx[i - 1]) * u; *y = s->ky[i - 1] + (s->ky[i] - s->ky[i - 1]) * u; *z = s->kz[i - 1] + (s->kz[i] - s->kz[i - 1]) * u;
+}
+static float rate(float f) { return (f >= F_HANG && f < F_PULL - 1) ? 1.6f : 0.8f; }
+
+static void try_start(u64 b, volatile State* s, u64 ped) {
+    volatile float* P = (volatile float*)(ped + 0x1cc);
+    float px = P[0], py = P[1], pz = P[2];
+    float dx = *(volatile float*)(ped + 0x4f0), dz = *(volatile float*)(ped + 0x4f8);
+    float l2 = dx * dx + dz * dz;
+    if (l2 < 1e-6f) { dx = *(volatile float*)(ped + 0x210); dz = *(volatile float*)(ped + 0x218); l2 = dx * dx + dz * dz; if (l2 < 1e-6f) return; }
+    float il = 1.0f / sqrt_(l2); dx *= il; dz *= il;
+    float n[3];
+    float tg = ray(b, s, px, py + 0.5f, pz, 0, -1, 0, 3.0f, n); if (tg >= 3.0f) return;
+    float gy = py + 0.5f - tg;                                    /* ground under the feet */
+    float tw = ray(b, s, px, gy + 0.5f, pz, dx, 0, dz, 0.9f, n); if (tw >= 0.9f) return;   /* wall straight ahead of the chest */
+    if (fabs_(n[1]) > 0.5f || n[0] * dx + n[2] * dz > -0.3f) return;                         /* must be a vertical face turned towards us */
+    float wx = px + dx * tw, wz = pz + dz * tw;
+    float tt = ray(b, s, wx + dx * 0.25f, gy + 2.3f, wz + dz * 0.25f, 0, -1, 0, 2.6f, n); if (tt >= 2.6f) return;
+    if (n[1] < 0.7f) return;                                     /* flat top */
+    float top = gy + 2.3f - tt, H = top - gy;
+    if (H < 0.55f || H > 2.0f) return;
+    s->nk = 0; s->off = py - gy; s->vault = 0;
+    if (H < 1.2f) {                                              /* vault: find the ground behind the obstacle */
+        float L = 0, ly = gy; u32 ok = 0;
+        for (int k = 1; k <= 7; k++) {
+            float dd = 0.3f + 0.25f * k;
+            float t2 = ray(b, s, wx + dx * dd, top + 0.3f, wz + dz * dd, 0, -1, 0, 3.0f, n);
+            if (t2 < 3.0f && top + 0.3f - t2 < top - 0.3f) { L = dd + 0.3f; ly = top + 0.3f - t2; ok = 1; break; }
+        }
+        if (!ok) return;
+        if (ray(b, s, wx, top + 1.0f, wz, dx, 0, dz, L + 0.3f, n) < L + 0.3f) return;     /* head height clear */
+        key(s, F_VAULT, px, gy, pz); key(s, 127, wx - dx * 0.30f, top + 0.25f, wz - dz * 0.30f);
+        key(s, 133, wx + dx * 0.20f, top + 0.25f, wz + dz * 0.20f); key(s, F_VAULT_END, wx + dx * L, ly, wz + dz * L);
+        s->f = F_VAULT; s->vault = 1;
+    } else {
+        if (ray(b, s, wx + dx * 0.45f, top + 0.1f, wz + dz * 0.45f, 0, 1, 0, 1.7f, n) < 1.7f) return;   /* room to stand up */
+        float hy = top - 1.95f; if (hy < gy) hy = gy;
+        float hx = wx - dx * 0.40f, hz = wz - dz * 0.40f, ty = top + 0.03f;
+        key(s, F_REACH, px, gy, pz); key(s, 28, hx, hy, hz); key(s, 56, hx, hy, hz); key(s, 84, hx, ty, hz);
+        key(s, 94, wx + dx * 0.30f, ty, wz + dz * 0.30f); key(s, F_STAND_END, wx + dx * 0.60f, ty, wz + dz * 0.60f);
+        s->f = F_REACH;
+    }
+    s->ped = ped; s->ticks = 0; s->mode = 1;
+}
+
+void __attribute__((noinline, used)) climb_tick_c(u64 ped) {
+    u64 b = base(); volatile State* s = (volatile State*)(b + ST);
+    if (s->cool) s->cool--;
+    if (s->mode) {
+        if (ped != s->ped) return;                                  /* other peds: nothing */
+        volatile float* P = (volatile float*)(ped + 0x1cc); volatile float* V = (volatile float*)(ped + 0x210);
+        float tx, ty, tz;
+        s->f += rate(s->f); s->ticks++;
+        float fe = s->vault ? F_VAULT_END : F_STAND_END;
+        float fq = s->f > fe ? fe : s->f;
+        target(s, fq, &tx, &ty, &tz); ty += s->off;
+        float ex = tx - P[0], ey = ty - P[1], ez = tz - P[2];
+        i16 hp = *(volatile i16*)(ped + 0x600);
+        if (s->ticks > 400 || hp <= 0 || *(volatile u64*)(ped + 0x648) || ex * ex + ey * ey + ez * ez > 2.25f || s->f > fe + 1.0f) {   /* done / aborted */
+            V[0] = 0; V[1] = 0; V[2] = 0; s->mode = 0; s->cool = 45; return;
+        }
+        V[0] = ex; V[1] = ey; V[2] = ez;                            /* m per tick: reaches the key-frame position on the next physics step */
+        return;
+    }
+    if (s->cool) return;
+    if (*(volatile u32*)(ped + 0x214) != JUMP_VY) return;           /* the game's jump started this very tick */
+    if (*(volatile u64*)(ped + 0x648) || *(volatile i16*)(ped + 0x600) <= 0) return;
+    if (local_ped(b, s) != ped) return;
+    try_start(b, s, ped);
+}
+
+u32 __attribute__((noinline, used)) hook_anim(void* ped, float* ph, float* wt) {
+    u64 b = base(); volatile State* s = (volatile State*)(b + ST);
+    if (s->mode && (u64)ped == s->ped) { *wt = 1.0f; *ph = s->f * 0.125f; return CLIP; }
+    return ((anim_t)(b + ANIM_ORIG))(ped, ph, wt);
+}
+
+__asm__(
+    ".section .text.first,\"ax\"\n.global hook_tick\n.type hook_tick,%function\nhook_tick:\n"
+    "ldr w8,[x1,#8]\nldr x9,[x1]\nstr w8,[x0,#0x4f8]\nstr x9,[x0,#0x4f0]\n"      /* what the replaced 0x364ac8 does */
+    "sub sp,sp,#0x2c0\nstp x29,x30,[sp]\n"
+    "stp x0,x1,[sp,#16]\nstp x2,x3,[sp,#32]\nstp x4,x5,[sp,#48]\nstp x6,x7,[sp,#64]\nstp x8,x9,[sp,#80]\nstp x10,x11,[sp,#96]\nstp x12,x13,[sp,#112]\nstp x14,x15,[sp,#128]\nstp x16,x17,[sp,#144]\nstr x18,[sp,#160]\n"
+    "stp q0,q1,[sp,#176]\nstp q2,q3,[sp,#208]\nstp q4,q5,[sp,#240]\nstp q6,q7,[sp,#272]\nstp q8,q9,[sp,#304]\nstp q10,q11,[sp,#336]\nstp q12,q13,[sp,#368]\nstp q14,q15,[sp,#400]\n"
+    "stp q16,q17,[sp,#432]\nstp q18,q19,[sp,#464]\nstp q20,q21,[sp,#496]\nstp q22,q23,[sp,#528]\nstp q24,q25,[sp,#560]\nstp q26,q27,[sp,#592]\nstp q28,q29,[sp,#624]\nstp q30,q31,[sp,#656]\n"
+    "bl climb_tick_c\n"
+    "ldp q30,q31,[sp,#656]\nldp q28,q29,[sp,#624]\nldp q26,q27,[sp,#592]\nldp q24,q25,[sp,#560]\nldp q22,q23,[sp,#528]\nldp q20,q21,[sp,#496]\nldp q18,q19,[sp,#464]\nldp q16,q17,[sp,#432]\n"
+    "ldp q14,q15,[sp,#400]\nldp q12,q13,[sp,#368]\nldp q10,q11,[sp,#336]\nldp q8,q9,[sp,#304]\nldp q6,q7,[sp,#272]\nldp q4,q5,[sp,#240]\nldp q2,q3,[sp,#208]\nldp q0,q1,[sp,#176]\n"
+    "ldr x18,[sp,#160]\nldp x16,x17,[sp,#144]\nldp x14,x15,[sp,#128]\nldp x12,x13,[sp,#112]\nldp x10,x11,[sp,#96]\nldp x8,x9,[sp,#80]\nldp x6,x7,[sp,#64]\nldp x4,x5,[sp,#48]\nldp x2,x3,[sp,#32]\nldp x0,x1,[sp,#16]\n"
+    "ldp x29,x30,[sp]\nadd sp,sp,#0x2c0\nret\n");
