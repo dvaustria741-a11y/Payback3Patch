@@ -9,7 +9,7 @@ BASE = 0x10000000; AT = BASE + 0x5380000; ST = BASE + 0x537ed00
 struct.pack_into('<I', code, sym['cfg_vaddr'], 0x5380000 + sym['cfg_vaddr'])
 WALLH = float(sys.argv[1]) if len(sys.argv) > 1 else 1.0
 WALL = (-0.5, 0.5, 2.0, 2.5)        # x range 0.. wait: box in x: [-.5,.5] unused; wall occupies z in [WZ0,WZ1], all x
-WZ0, WZ1 = 0.6, 1.0
+WZ0, WZ1 = 0.6, 2.0
 def world_ray(o, d, tmax):
     """first hit of ray with floor y=0 and box z in [WZ0,WZ1], y in [0,WALLH]; returns t, normal"""
     best = (tmax, (0, 1, 0)); 

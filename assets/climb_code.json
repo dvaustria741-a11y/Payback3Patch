@@ -1,10 +1,10 @@
 {
  "sym": {
-  "cfg_vaddr": 4952,
-  "hook_anim": 4176,
-  "hook_jump": 4264,
+  "cfg_vaddr": 5392,
+  "hook_anim": 2376,
+  "hook_jump": 2464,
   "hook_tick": 0
  },
- "size": 4960,
- "sha1": "285f7a7ded4f50b7ac8c32dfb58027f05e57dba2"
+ "size": 5408,
+ "sha1": "81c293ba4b492e2a350dad3122b1de3d79773830"
 }

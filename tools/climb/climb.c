@@ -24,7 +24,7 @@ const volatile u32 cfg_vaddr = 0;
 #define F_VAULT 119
 #define F_VAULT_END 140
 typedef struct { u32 mode, ticks, cool, vault; u64 ped; u32 guard, pg; i32 hp, pad; i32 rfd, wfd; float f, off;
-                 float kf[7], kx[7], kz[7], ky[7]; u32 nk; u32 jmp, wpn, hang; } State;
+                 float kf[7], kx[7], kz[7], ky[7]; u32 nk; u32 jmp, wpn, hang, air; } State;
 typedef float (*ray_t)(float*, float*, void**, float, float);
 typedef u32 (*anim_t)(void*, float*, float*);
 u32 hook_anim(void* ped, float* ph, float* wt);
@@ -93,23 +93,21 @@ static void finish(volatile State* s, u64 ped) {
     s->mode = 0; s->cool = 45; s->hang = 0; if (s->guard > 90) s->guard = 90;
 }
 
-static void try_start(u64 b, volatile State* s, u64 ped) {
+static void try_dir(u64 b, volatile State* s, u64 ped, float dx, float dz) {
     volatile float* P = (volatile float*)(ped + 0x1cc);
     float px = P[0], py = P[1], pz = P[2];
-    float dx = *(volatile float*)(ped + 0x4f0), dz = *(volatile float*)(ped + 0x4f8);
-    float l2 = dx * dx + dz * dz;
-    if (l2 < 1e-6f) { dx = *(volatile float*)(ped + 0x210); dz = *(volatile float*)(ped + 0x218); l2 = dx * dx + dz * dz; if (l2 < 1e-6f) return; }
-    float il = 1.0f / sqrt_(l2); dx *= il; dz *= il;
     float n[3];
-    float tg = ray(b, s, px, py + 0.5f, pz, 0, -1, 0, 3.0f, n); if (tg >= 3.0f) return;
+    float tg = ray(b, s, px, py + 0.5f, pz, 0, -1, 0, 4.5f, n); if (tg >= 4.5f) return;
     float gy = py + 0.5f - tg;                                    /* ground under the feet */
-    float tw = ray(b, s, px, gy + 0.5f, pz, dx, 0, dz, 1.1f, n); if (tw >= 1.1f) return;   /* wall straight ahead of the chest */
-    if (fabs_(n[1]) > 0.5f || n[0] * dx + n[2] * dz > -0.3f) return;                         /* must be a vertical face turned towards us */
+    float tw = ray(b, s, px, gy + 0.5f, pz, dx, 0, dz, 1.5f, n);   /* wall ahead of the chest (low, then high) */
+    if (tw >= 1.5f) tw = ray(b, s, px, gy + 1.3f, pz, dx, 0, dz, 1.5f, n);
+    if (tw >= 1.5f) return;
+    if (fabs_(n[1]) > 0.5f || n[0] * dx + n[2] * dz > -0.2f) return;                         /* must be a vertical face turned towards us */
     float wx = px + dx * tw, wz = pz + dz * tw;
-    float tt = ray(b, s, wx + dx * 0.25f, gy + 2.3f, wz + dz * 0.25f, 0, -1, 0, 2.6f, n); if (tt >= 2.6f) return;
+    float tt = ray(b, s, wx + dx * 0.25f, gy + 3.4f, wz + dz * 0.25f, 0, -1, 0, 3.6f, n); if (tt >= 3.6f) return;
     if (n[1] < 0.7f) return;                                     /* flat top */
-    float top = gy + 2.3f - tt, H = top - gy;
-    if (H < 0.55f || H > 2.0f) return;
+    float top = gy + 3.4f - tt, H = top - gy;
+    if (H < 0.55f || H > 2.9f || top - py > 2.15f) return;   /* hands must reach the top from where the jump has taken us */
     s->nk = 0; s->off = py - gy; s->vault = 0;
     if (H < 1.2f) {                                              /* vault: find the ground behind the obstacle */
         float L = 0, ly = gy; u32 ok = 0;
@@ -125,6 +123,7 @@ static void try_start(u64 b, volatile State* s, u64 ped) {
         s->f = F_VAULT; s->vault = 1;
     } else {
         if (ray(b, s, wx + dx * 0.45f, top + 0.1f, wz + dz * 0.45f, 0, 1, 0, 1.7f, n) < 1.7f) return;   /* room to stand up */
+        if (ray(b, s, wx + dx * 0.6f, top + 0.5f, wz + dz * 0.6f, 0, -1, 0, 1.0f, n) >= 1.0f) return;     /* the top must continue to the stand point (no thin railings) */
         float hy = top - 1.95f; if (hy < gy) hy = gy;
         float so = tw < 0.55f ? tw : 0.55f;                          /* stand-off from the wall: where we already are, never pushing into it */
         float hx = wx - dx * so, hz = wz - dz * so, ty = top + 0.03f;
@@ -133,6 +132,17 @@ static void try_start(u64 b, volatile State* s, u64 ped) {
         s->f = F_REACH;
     }
     s->ped = ped; s->ticks = 0; s->mode = 1; s->jmp = 0; s->hang = 0; s->pad = 0; holster(s, ped, 1); s->hp = *(volatile i16*)(ped + 0x600); s->guard = 600;
+}
+
+static void try_start(u64 b, volatile State* s, u64 ped) {
+    float dx = *(volatile float*)(ped + 0x4f0), dz = *(volatile float*)(ped + 0x4f8);
+    float l2 = dx * dx + dz * dz;
+    if (l2 < 1e-6f) { dx = *(volatile float*)(ped + 0x210); dz = *(volatile float*)(ped + 0x218); l2 = dx * dx + dz * dz; if (l2 < 1e-6f) return; }
+    float il = 1.0f / sqrt_(l2); dx *= il; dz *= il;
+    const float C = 0.9211f, S = 0.3894f;                           /* also try +-23 degrees: a jump rarely points exactly at the wall */
+    try_dir(b, s, ped, dx, dz); if (s->mode) return;
+    try_dir(b, s, ped, dx * C - dz * S, dx * S + dz * C); if (s->mode) return;
+    try_dir(b, s, ped, dx * C + dz * S, -dx * S + dz * C);
 }
 
 void __attribute__((noinline, used)) climb_tick_c(u64 ped) {
@@ -145,6 +155,7 @@ void __attribute__((noinline, used)) climb_tick_c(u64 ped) {
     if (s->mode) {
         if (ped != s->ped) return;                                  /* other peds: nothing */
         volatile float* P = (volatile float*)(ped + 0x1cc); volatile float* V = (volatile float*)(ped + 0x210);
+        *(volatile u64*)(ped + 0x4f0) = 0; *(volatile u32*)(ped + 0x4f8) = 0;   /* stick input is ignored while climbing: the character keeps facing the wall */
         float ox, oy, oz, tx, ty, tz;
         float fe = s->vault ? F_VAULT_END : F_STAND_END;
         float pf0 = s->mode == 2 ? 28.0f : (s->f > fe ? fe : s->f);
@@ -174,7 +185,11 @@ void __attribute__((noinline, used)) climb_tick_c(u64 ped) {
     if (s->cool) return;
     float vy = *(volatile float*)(ped + 0x214);
     u32 wasg = s->pg; s->pg = *(volatile u32*)(ped + 0x4c0) != 0;
-    if (!(vy > 0.08f && vy < 0.105f && wasg)) return;                /* the game's jump started this or the previous tick (vy = 0.0978, then gravity) */
+    if (vy > 0.08f && vy < 0.105f && wasg) s->air = 44;              /* the game's jump started (vy = 0.0978, then gravity): try for the next ~44 ticks */
+    if (!s->air) return;
+    s->air--;
+    if (s->pg && s->air < 40) { s->air = 0; return; }                /* landed again */
+    if (!(s->air & 1)) return;
     if (*(volatile u64*)(ped + 0x648) || *(volatile i16*)(ped + 0x600) <= 0) return;
     if (local_ped(b, s) != ped) return;
     try_start(b, s, ped);

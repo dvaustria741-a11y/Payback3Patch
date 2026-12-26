@@ -12,3 +12,8 @@ Code: `tools/climb/climb.c` (build: `python3 tools/climb/build.py`, clang-18 + l
 - Weapon: the ped's displayed weapon id is `+0xadc` (synced from the selected weapon `+0x604`); the game holsters with `+0xadc = 0x14`, `+0xb08 = 0`, `+0xb10 = 0` (see `0x3e27d4`) and restores by copying `+0x604` back (`0x3e173c`). The climb does the same every tick and restores at the end.
 - Motion: cubic Hermite path (speed continuous, tangent 0 at holds) and `v = path speed + 0.6 * error` instead of a stop-and-go smoothstep per segment, to remove the camera shake.
 - State fields appended after `nk`: `jmp`, `wpn`, `hang` (size 184 of the 0x118 free block).
+
+## v5
+- Trigger: after the game's jump starts the climb checks every 2nd tick for 44 ticks (until landing), tries the move direction and +-23 degrees, wall rays at 0.5 m and 1.3 m, 1.5 m long, top up to 2.9 m above the ground as long as the hands reach it (top - feet <= 2.15 m). The top must continue to the stand point (a thin railing no longer starts a climb).
+- Facing: the desired-move vector (+0x4f0/+0x4f8) is zeroed every tick of the climb, so the stick does not turn the character (emulated only; if it still turns, the facing is read from another field).
+- State: `air` appended after `hang`.
