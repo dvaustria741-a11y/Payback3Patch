@@ -29,7 +29,7 @@ const volatile u32 cfg_vaddr = 0, cfg_next_hud = 0, cfg_next_tick = 0;
 #define HP_OFF 0x600
 #define GIVE_NUM 2   /* gives back 2/5 of each loss */
 #define GIVE_DEN 5
-typedef struct { u32 on; i32 last; u64 ped; i32 rfd, wfd; } State;   /* rfd/wfd = pipe fds + 1 (0 = not created) */
+typedef struct { u32 on; i32 last; u64 ped; i32 rfd, wfd; u32 pedid; } State;   /* pedid = (ped object id seen on foot) + 1, 0 = unknown */   /* rfd/wfd = pipe fds + 1 (0 = not created) */
 typedef void (*text_t)(i32, const char*, u32, i32, float, float);
 typedef void (*glyph_t)(u32, u32, float, float);   /* 0x24f004(id, abgr colour, x, y), as in tools/camera_btn/camera_btn.S */
 typedef float (*gdim_t)(u32);                       /* 0x24f6b4 glyph width / 0x24f6d8 glyph height */
@@ -82,6 +82,7 @@ static int itoa_(char* o, int v) {
     o[k] = 0; return k;
 }
 
+static int puthex(char* o, u64 v) { int k = 0; for (int sh = 44; sh >= 0; sh -= 4) o[k++] = "0123456789abcdef"[(v >> sh) & 15]; return k; }
 static int put(char* o, char tag, int v) { int k = 0; o[k++] = tag; k += itoa_(o + k, v); o[k++] = ' '; return k; }
 
 int __attribute__((section(".text.first"), noinline, used)) hook_hud(void* v0, void* a1) {
@@ -93,7 +94,7 @@ int __attribute__((section(".text.first"), noinline, used)) hook_hud(void* v0, v
     text_t text = (text_t)(b + TEXT_FN); glyph_t glyph = (glyph_t)(b + GLYPH_FN);
     int flag = *(volatile u8*)(b + INVEH);          /* the game's in-vehicle flag (patch_camera_btn.py): the Camera button shows only while it is 0 */
     i32 slot = *(volatile i32*)(b + SLOT);
-    u32 c0 = 0xffff, c2 = 0xffff; u64 o0 = 0, o2 = 0;
+    u32 c0 = 0xffff, c2 = 0xffff; u64 o0 = 0, o2 = 0;  /* c0 = ped id on foot, the vehicle's pool slot while driving; c2 was 65535 in every screenshot */
     if (slot >= 0 && slot <= 15) {
         const u8* e = (const u8*)(b + PEDTAB + (u64)slot * 256);
         c0 = *(const volatile u16*)(e + 0xc0); c2 = *(const volatile u16*)(e + 0xc2);
@@ -104,21 +105,21 @@ int __attribute__((section(".text.first"), noinline, used)) hook_hud(void* v0, v
         char buf[64]; int k; float dy = H * 0.045f, yy = H * 0.47f, dx = W * 0.03f; u32 yc = col(255, 255, 200, 60);
         k = 0; k += put(buf + k, 'F', flag); k += put(buf + k, 'S', slot); k += put(buf + k, 'A', (int)c0); k += put(buf + k, 'B', (int)c2); buf[k] = 0;
         text(0, buf, yc, 0, dx, yy);
-        for (int j = 0; j < 2; j++) {
-            u64 o = j ? o2 : o0; u64 q = 0; u8 st = 0;
-            if (o) { safe_read(s, (const void*)(o + 0x648), &q, 8); safe_read(s, (const void*)(o + 0x7e4), &st, 1); }
-            k = 0; buf[k++] = j ? 'B' : 'A'; buf[k++] = ':'; k += put(buf + k, 'o', o != 0); k += put(buf + k, 'k', kind_of(s, o)); k += put(buf + k, 'v', q != 0); k += put(buf + k, 's', st); buf[k] = 0;
-            text(0, buf, yc, 0, dx, yy + dy * (float)(j + 1));
-        }
-        u64 ti = 0; u8 q0 = 0, q1 = 0, q2 = 0;
-        if (v0 && safe_read(s, (const void*)((u64)v0 + 0x18), &ti, 8) && ti >= 0x10000 && !(ti & 7) && !(ti >> 47)) {
-            safe_read(s, (const void*)(ti + 0x41), &q2, 1); safe_read(s, (const void*)(ti + 0x4a0), &q0, 1); safe_read(s, (const void*)(ti + 0x4b6), &q1, 1);
-            k = 0; buf[k++] = 'X'; buf[k++] = ':'; k += put(buf + k, 'k', q2); k += put(buf + k, 'a', q0); k += put(buf + k, 'b', q1); buf[k] = 0;
-        } else { k = 0; buf[k++] = 'X'; buf[k++] = ':'; buf[k++] = '-'; buf[k] = 0; }
+        /* model data of the object the player entry points at (vehicle while driving): type info pointer and its bytes, no alignment test */
+        u64 ti = 0; u8 q41 = 0, q4a = 0, q4b = 0, q5d = 0; u32 w5d = 0;
+        int okti = o0 && safe_read(s, (const void*)(o0 + 0x18), &ti, 8);
+        int okb = okti && safe_read(s, (const void*)(ti + 0x41), &q41, 1);
+        if (okb) { safe_read(s, (const void*)(ti + 0x4a0), &q4a, 1); safe_read(s, (const void*)(ti + 0x4b6), &q4b, 1); safe_read(s, (const void*)(ti + 0x5dc), &w5d, 4); }
+        q5d = (u8)w5d;
+        k = 0; buf[k++] = 'T'; buf[k++] = ':'; k += puthex(buf + k, ti); buf[k++] = ' '; k += put(buf + k, 'r', okti * 2 + okb); buf[k] = 0;
+        text(0, buf, yc, 0, dx, yy + dy);
+        k = 0; k += put(buf + k, 'a', q41); k += put(buf + k, 'b', q4a); k += put(buf + k, 'c', q4b); k += put(buf + k, 'd', q5d); buf[k] = 0;
+        text(0, buf, yc, 0, dx, yy + dy * 2.0f);
+        k = 0; buf[k++] = 'O'; buf[k++] = ':'; k += puthex(buf + k, o0); buf[k] = 0;
         text(0, buf, yc, 0, dx, yy + dy * 3.0f);
     }
-    if (!flag) { s->on = 0; s->ped = 0; return r; }      /* the button exists only while the game says we are in a vehicle */
-    float x = W * 0.9488f, y = H * 0.343f;   /* right column, directly under the money; same x as the Camera button */
+    if (!flag) { s->on = 0; s->ped = 0; if (c0 != 0xffff && o0) s->pedid = c0 + 1; return r; }      /* the button exists only while the game says we are in a vehicle */
+    float x = W * 0.9425f, y = H * 0.343f;   /* right column, directly under the money; same x as the Camera button */
     float w = ((gdim_t)(b + GW_FN))(HELMET_GLYPH), h = ((gdim_t)(b + GH_FN))(HELMET_GLYPH);
     if (!(w > 1.0f && h > 1.0f)) { w = 100.0f; h = 100.0f; }
     i32 tx = *(volatile i32*)(b + A_TX);
@@ -134,13 +135,14 @@ int __attribute__((section(".text.first"), noinline, used)) hook_hud(void* v0, v
     u32 c = s->on ? col(255, 90, 230, 90) : col(255, 255, 255, 255);
     glyph(HELMET_GLYPH, c, x, y);
     if (s->on) glyph(HELMET_GLYPH, c, x, y);
-    /* damage give-back: only on an object whose type byte is 1 (a ped), never on a vehicle */
-    u64 p = (kind_of(s, o0) == 1) ? o0 : ((kind_of(s, o2) == 1) ? o2 : 0);
+    /* damage give-back on the player's own ped: its object id was seen on foot (c0 is the vehicle's slot while driving); unknown when the game was loaded inside a vehicle */
+    u64 p = s->pedid ? obj_of(b, s, s->pedid - 1) : 0;
     if (s->on && p) {
         volatile i16* hp = (volatile i16*)(p + HP_OFF);
         i16 hs = 0;
         if (safe_read(s, (const void*)hp, &hs, 2)) {
             i32 hv = hs;
+            if (hv < 1 || hv > 255) { s->ped = 0; return r; }
             if (s->ped != p) { s->ped = p; s->last = hv; }
             else {
                 if (hv < s->last && hv > 0) {

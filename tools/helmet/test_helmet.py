@@ -50,7 +50,9 @@ mu.mem_write(HEAP + 0x2000 + 0x18, struct.pack('<Q', HEAP + 0x3000))   # veh+0x1
 mu.mem_write(HEAP + 0x3000 + 0x4a0, b'\x07'); mu.mem_write(HEAP + 0x3000 + 0x4b6, b'\x01'); mu.mem_write(HEAP + 0x3000 + 0x41, b'\x00')
 mu.mem_write(BASE + 0x2faed38 + 6 * 8, struct.pack('<Q', HEAP + 0x2000))
 mu.mem_write(ped + 0x18, struct.pack('<Q', HEAP + 0x4000)); mu.mem_write(HEAP + 0x4000 + 0x41, b'\x01')   # ped type byte 1
-drive = lambda v: mu.mem_write(BASE + 0x537e3d8, bytes([v])); drive(1)
+drive = lambda v: mu.mem_write(BASE + 0x537e3d8, bytes([v]))
+# on foot first: the hook learns the ped object id (c0 = 5), then the player is driving and c0 points at the vehicle (object 6)
+mu.mem_write(BASE + ent + 0xc0, struct.pack('<H', 5)); drive(0)
 
 PIPE = bytearray()
 def intr(uc, no, ud):
@@ -77,6 +79,7 @@ on = lambda: struct.unpack('<I', bytes(mu.mem_read(BASE + 0x537e558, 4)))[0]
 hp = lambda: struct.unpack('<h', bytes(mu.mem_read(ped + 0x600, 2)))[0]
 VEH = HEAP + 0x2000
 call(hud, VEH, 0); assert on() == 0
+mu.mem_write(BASE + ent + 0xc0, struct.pack('<H', 6)); drive(1)
 # tap on the button: x = 2000*0.9488 = 1897, y = 1000*0.343 = 343, size 16 x 16 (stub)
 wi(0x5d6570, 1900); wi(0x5d6574, 350); call(hud, VEH, 0); assert on() == 1, on(); assert struct.unpack('<i', bytes(mu.mem_read(BASE + 0x5d6570, 4)))[0] == -1
 call(hud, VEH, 0); assert hp() == 100
