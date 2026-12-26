@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Unicorn test of tools/helmet/helmet.c on the real patched lib (after the whole patch chain). usage: test_helmet.py <patched split_config.arm64_v8a.apk>
-Stubs: previous hooks / TEXT / CLICK are `ret`, MEAS returns 100.0. Checks: tap toggles, health loss is partly given back, off when the in-vehicle flag is clear."""
+Stubs: previous hooks / TEXT / CLICK / GLYPH draw are `ret`, glyph width and height return 16.0. Checks: tap toggles, health loss is partly given back, off when the in-vehicle flag is clear."""
 import json, os, struct, sys, zipfile
 from unicorn import *
 from unicorn.arm64_const import *
@@ -35,8 +35,8 @@ def wr32(a, v): mu.mem_write(BASE + a, struct.pack('<I', v))
 blob_base = hud
 cfg = blob_base + sym['cfg_next_hud']; assert struct.unpack('<I', bytes(mu.mem_read(BASE + cfg, 4)))[0] >= cave
 wr32(cfg, STUB); wr32(blob_base + sym['cfg_next_tick'], STUB)
-for fn in (0x22f308, 0x1caa50): mu.mem_write(BASE + fn, struct.pack('<I', 0xd65f03c0))
-mu.mem_write(BASE + 0x22eb58, struct.pack('<II', 0x1e2e1000, 0xd65f03c0))   # fmov s0,#100.0 ; ret  (0x1e2e1000 = fmov s0,#10.0 variant, only width matters)
+for fn in (0x22f308, 0x1caa50, 0x24f004): mu.mem_write(BASE + fn, struct.pack('<I', 0xd65f03c0))
+for fn in (0x24f6b4, 0x24f6d8): mu.mem_write(BASE + fn, struct.pack('<II', 0x1e261000, 0xd65f03c0))   # fmov s0,#16.0 ; ret   (glyph width / height stubs)
 def wf(a, v): mu.mem_write(BASE + a, struct.pack('<f', v))
 def wi(a, v): mu.mem_write(BASE + a, struct.pack('<i', v))
 wf(0x2ac5db8, 2000.0); wf(0x2ac5dbc, 1000.0); wi(0x5d6570, -1); wi(0x5d6574, -1)
@@ -75,8 +75,8 @@ on = lambda: struct.unpack('<I', bytes(mu.mem_read(BASE + 0x537e558, 4)))[0]
 hp = lambda: struct.unpack('<h', bytes(mu.mem_read(ped + 0x600, 2)))[0]
 VEH = HEAP + 0x2000
 call(hud, VEH, 0); assert on() == 0
-# tap on the button: x = 2000*0.03 = 60, y = 1000*0.47 = 470
-wi(0x5d6570, 70); wi(0x5d6574, 480); call(hud, VEH, 0); assert on() == 1, on(); assert struct.unpack('<i', bytes(mu.mem_read(BASE + 0x5d6570, 4)))[0] == -1
+# tap on the button: x = 2000*0.03 = 60, y = 1000*0.47 = 470, size 16 x 16 (stub)
+wi(0x5d6570, 66); wi(0x5d6574, 478); call(hud, VEH, 0); assert on() == 1, on(); assert struct.unpack('<i', bytes(mu.mem_read(BASE + 0x5d6570, 4)))[0] == -1
 call(hud, VEH, 0); assert hp() == 100
 mu.mem_write(ped + 0x600, struct.pack('<h', 80)); call(hud, VEH, 0)       # lost 20 -> give back 8
 assert hp() == 88, hp()
@@ -84,8 +84,8 @@ mu.mem_write(ped + 0x600, struct.pack('<h', 0)); call(hud, VEH, 0); assert hp() 
 call(tick); assert on() == 1
 mu.mem_write(ped + 0x7e4, b'\x00'); call(tick); assert on() == 0          # got off: helmet off
 mu.mem_write(ped + 0x7e4, b'\x02'); call(hud, VEH, 0); assert on() == 0
-mu.mem_write(ped + 0x7e4, b'\x00'); wi(0x5d6570, 70); wi(0x5d6574, 480); call(hud, VEH, 0); assert on() == 0   # on foot: no button, tap ignored
+mu.mem_write(ped + 0x7e4, b'\x00'); wi(0x5d6570, 66); wi(0x5d6574, 478); call(hud, VEH, 0); assert on() == 0   # on foot: no button, tap ignored
 mu.mem_write(ped + 0x7e4, b'\x02')
 wi(0x5d6570, 5); wi(0x5d6574, 5); call(hud, VEH, 0); assert on() == 0
-mu.mem_write(ped + 0x648, struct.pack('<Q', 0)); wi(0x5d6570, 70); wi(0x5d6574, 480); call(hud, VEH, 0); assert on() == 0
+mu.mem_write(ped + 0x648, struct.pack('<Q', 0)); wi(0x5d6570, 66); wi(0x5d6574, 478); call(hud, VEH, 0); assert on() == 0
 print('helmet test OK')

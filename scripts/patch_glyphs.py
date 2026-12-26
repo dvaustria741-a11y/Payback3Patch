@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Scope button icon: puts assets/glyphs/scope_135.png (white + alpha, written as RGBA4444) in an empty area of the UI atlas FE.amct and adds
-glyph 0x2a2 (empty in the stock FE.dat) pointing at it. The stock Shoot icon is not touched. P3_GLYPHS=0 disables.
+glyph 0x2a2 (empty in the stock FE.dat) pointing at it; assets/glyphs/helmet_100.png the same way as glyph 0x2a3 (helmet button). The stock Shoot icon is not touched. P3_GLYPHS=0 disables.
 FE.dat layout (loader 0x247a74, v3.0.4): 0x313 entries of u16 w, u16 h; w == 0xffff is an alias; w,h >= 1 adds s8 offset, u16 x, u16 y."""
 import os, shutil, struct, subprocess, sys, tempfile, zipfile
 try:
@@ -22,6 +22,10 @@ DAT = 'assets/Data/Additional/FE.dat'
 SCOPE = (1190, 1692, 135, 135)  # x, y, w, h: empty atlas area right of the custom HUD images
 PNG = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets', 'glyphs', 'scope_135.png')
 SCOPE_ID = 0x2a2
+HELMET = (1190, 1840, 100, 100)   # helmet button icon: below the Scope icon, same size as the stock Camera glyph (0x1a4)
+HELMET_PNG = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets', 'glyphs', 'helmet_100.png')
+HELMET_ID = 0x2a3
+GLYPHS = [(SCOPE_ID, SCOPE, PNG, 'scope_135.png'), (HELMET_ID, HELMET, HELMET_PNG, 'helmet_100.png')]
 N_GLYPHS = 0x313
 
 
@@ -37,14 +41,14 @@ def entries(d):
 
 
 def build_dat(dat):
-    ent, end = entries(dat)
-    assert end <= len(dat), 'FE.dat is shorter than its entries'
-    s, e = ent[SCOPE_ID]
-    w, h = struct.unpack_from('<HH', dat, s)
-    assert e - s == 4 and not (w != 0xffff and w >= 1 and h >= 1), 'glyph 0x%x is not an empty entry in this FE.dat' % SCOPE_ID
-    x, y, sw, sh = SCOPE
-    rec = struct.pack('<HHbHH', sw, sh, 0, x, y)
-    return dat[:s] + rec + dat[e:]
+    for gid, (x, y, sw, sh), _, _ in GLYPHS:
+        ent, end = entries(dat)
+        assert end <= len(dat), 'FE.dat is shorter than its entries'
+        s, e = ent[gid]
+        w, h = struct.unpack_from('<HH', dat, s)
+        assert e - s == 4 and not (w != 0xffff and w >= 1 and h >= 1), 'glyph 0x%x is not an empty entry in this FE.dat' % gid
+        dat = dat[:s] + struct.pack('<HHbHH', sw, sh, 0, x, y) + dat[e:]
+    return dat
 
 
 def main(apk):
@@ -57,18 +61,20 @@ def main(apk):
     hd, raw = amct.decode(blob)
     assert (hd['fmt'], hd['w'], hd['h']) == (3, 2048, 2048), 'unexpected FE.amct layout'
     words = R4.atlas_view(raw)                  # the atlas is RGBA4444 (see tools/atlas/rgba4444.py), not luminance + alpha
-    x, y, w, h = SCOPE
-    assert not words[y - 2:y + h + 2, x - 2:x + w + 2].any(), 'atlas area for the Scope icon is not empty'
     from PIL import Image
-    icon = Image.open(PNG).convert('RGBA')
-    assert icon.size == (w, h), 'scope_135.png must be 135 x 135'
-    words[y:y + h, x:x + w] = R4.pack_mask(np.array(icon)[..., 3])     # white (R=G=B=15) + 4-bit alpha, tinted by the draw colour
+    for gid, (x, y, w, h), png, name in GLYPHS:
+        assert not words[y - 2:y + h + 2, x - 2:x + w + 2].any(), 'atlas area for glyph 0x%x is not empty' % gid
+        icon = Image.open(png).convert('RGBA')
+        assert icon.size == (w, h), '%s must be %d x %d' % (name, w, h)
+        words[y:y + h, x:x + w] = R4.pack_mask(np.array(icon)[..., 3])     # white (R=G=B=15) + 4-bit alpha, tinted by the draw colour
     raw2 = R4.to_bytes(words)
     atlas = amct.encode(hd, raw2); amct.verify(atlas, raw2)
     new = build_dat(dat)
     ent, _ = entries(new)
-    s, e = ent[SCOPE_ID]
-    assert struct.unpack_from('<HHbHH', new, s) == (w, h, 0, x, y) and len(new) == len(dat) + 5
+    for gid, (x, y, w, h), _, _ in GLYPHS:
+        s, e = ent[gid]
+        assert struct.unpack_from('<HHbHH', new, s) == (w, h, 0, x, y)
+    assert len(new) == len(dat) + 5 * len(GLYPHS)
     tmp = tempfile.mkdtemp()
     p = os.path.join(tmp, DAT); os.makedirs(os.path.dirname(p)); open(p, 'wb').write(new)
     subprocess.run(['zip', '-q', '-X', '-0' if ctype == 0 else '-6', os.path.abspath(apk), DAT], cwd=tmp, check=True)
@@ -77,7 +83,7 @@ def main(apk):
     shutil.rmtree(tmp)
     with zipfile.ZipFile(apk) as z:
         assert z.read(DAT) == new and z.read(ATLAS) == atlas
-    print('patch_glyphs: Scope glyph 0x%x -> own crosshair icon, FE.dat %d -> %d bytes' % (SCOPE_ID, len(dat), len(new)))
+    print('patch_glyphs: Scope glyph 0x%x and Helmet glyph 0x%x added, FE.dat %d -> %d bytes' % (SCOPE_ID, HELMET_ID, len(dat), len(new)))
 
 
 if __name__ == '__main__':

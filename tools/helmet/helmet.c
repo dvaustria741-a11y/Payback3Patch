@@ -1,6 +1,6 @@
 /* Helmet, core step (Payback 3 v3.0.5 arm64, scripts/patch_helmet.py). Freestanding, position independent (-mcmodel=tiny).
  * Chains onto two sites that patch_radio_ui.py already redirects (the target of the existing `bl` is read at patch time and stored in cfg_next_*):
- *   hook_hud   0x215230  vehicle HUD draw (x0 = the vehicle, x1): runs the previous hook, then draws the HELMET button (text), handles its tap,
+ *   hook_hud   0x215230  vehicle HUD draw (x0 = the vehicle, x1): runs the previous hook, then draws the HELMET button (glyph 0x2a3), handles its tap,
  *              gives back part of the health lost while the helmet is on, and prints a probe line (vehicle type bytes) so the bike rule can be read from a device.
  *   hook_tick  0x329ea4  frame loop: runs the previous hook, switches the helmet off when the local ped is no longer driving.
  * Driving = the game's own test in 0x26be3c: ped+0x648 (vehicle) is not null and the byte at ped+0x7e4 is 2. All ped/vehicle reads are fault-safe (pipe + EFAULT, like tools/hud/hud.c).
@@ -16,7 +16,10 @@ const volatile u32 cfg_vaddr = 0, cfg_next_hud = 0, cfg_next_tick = 0;
 #define A_TY 0x5d6574ul
 #define A_PAUSE 0x2f54645ul
 #define TEXT_FN 0x22f308ul
-#define MEAS_FN 0x22eb58ul
+#define GLYPH_FN 0x24f004ul
+#define GW_FN 0x24f6b4ul
+#define GH_FN 0x24f6d8ul
+#define HELMET_GLYPH 0x2a3u   /* our own glyph (patch_glyphs.py, assets/glyphs/helmet_100.png), same size as the Camera glyph */
 #define CLICK_FN 0x1caa50ul
 #define ST 0x537e558ul
 #define SLOT 0x2faeb70ul
@@ -27,7 +30,8 @@ const volatile u32 cfg_vaddr = 0, cfg_next_hud = 0, cfg_next_tick = 0;
 #define GIVE_DEN 5
 typedef struct { u32 on; i32 last; u64 ped; i32 rfd, wfd; } State;   /* rfd/wfd = pipe fds + 1 (0 = not created) */
 typedef void (*text_t)(i32, const char*, u32, i32, float, float);
-typedef float (*meas_t)(i32, const char*, u32);
+typedef void (*glyph_t)(u32, u32, float, float);   /* 0x24f004(id, abgr colour, x, y), as in tools/camera_btn/camera_btn.S */
+typedef float (*gdim_t)(u32);                       /* 0x24f6b4 glyph width / 0x24f6d8 glyph height */
 typedef void (*click_t)(u32, u32);
 typedef int (*hud_t)(void*, void*);
 typedef int (*tick_t)(void);
@@ -85,21 +89,23 @@ int __attribute__((section(".text.first"), noinline, used)) hook_hud(void* v0, v
     volatile State* s = (volatile State*)(b + ST);
     u64 veh; u64 p = local_ped(b, s, &veh);
     if (!veh) { s->on = 0; s->ped = 0; return r; }      /* the button exists only while driving */
-    text_t text = (text_t)(b + TEXT_FN); meas_t meas = (meas_t)(b + MEAS_FN);
-    const char* label = s->on ? "HELMET ON" : "HELMET OFF";
-    float x = W * 0.03f, y = H * 0.47f, h = H * 0.07f;
-    float w = meas(0, label, 0) + 24.0f;
+    text_t text = (text_t)(b + TEXT_FN); glyph_t glyph = (glyph_t)(b + GLYPH_FN);
+    float x = W * 0.03f, y = H * 0.47f;
+    float w = ((gdim_t)(b + GW_FN))(HELMET_GLYPH), h = ((gdim_t)(b + GH_FN))(HELMET_GLYPH);
+    if (!(w > 1.0f && h > 1.0f)) { w = 100.0f; h = 100.0f; }
     i32 tx = *(volatile i32*)(b + A_TX);
     if (tx >= 0) {
         float fx = (float)tx, fy = (float)*(volatile i32*)(b + A_TY);
-        if (fx >= x - 12.0f && fx <= x + w && fy >= y - 6.0f && fy <= y + h) {
+        if (fx >= x && fx <= x + w && fy >= y && fy <= y + h) {
             s->on = !s->on; s->ped = 0;
             ((click_t)(b + CLICK_FN))(0x20, 0xac44);
             *(volatile i32*)(b + A_TX) = -1;
-            label = s->on ? "HELMET ON" : "HELMET OFF";
         }
     }
-    text(0, label, s->on ? col(255, 90, 230, 90) : col(255, 230, 230, 230), 0, x, y);
+    /* icon like the Camera button; white while off, green and drawn twice while on */
+    u32 c = s->on ? col(255, 90, 230, 90) : col(255, 255, 255, 255);
+    glyph(HELMET_GLYPH, c, x, y);
+    if (s->on) glyph(HELMET_GLYPH, c, x, y);
     /* probe: type info bytes of the vehicle, to tell a bike from a car (read on a device, removed once the rule is known) */
     u64 ti = 0; u8 q0 = 0, q1 = 0, q2 = 0;
     if (safe_read(s, (const void*)(veh + 0x18), &ti, 8) && ti >= 0x10000 && !(ti & 7) && !(ti >> 47)
@@ -109,7 +115,7 @@ int __attribute__((section(".text.first"), noinline, used)) hook_hud(void* v0, v
         k += itoa_(buf + k, q0); buf[k++] = ' ';
         k += itoa_(buf + k, q1); buf[k++] = ' ';
         k += itoa_(buf + k, q2); buf[k] = 0;
-        text(0, buf, col(255, 255, 200, 60), 0, x, y + h);
+        text(0, buf, col(255, 255, 200, 60), 0, x, y + h + 4.0f);
     }
     if (s->on && p) {
         volatile i16* hp = (volatile i16*)(p + HP_OFF);
