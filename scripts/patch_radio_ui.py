@@ -70,6 +70,7 @@ def patch_so(data, atlas):
     blob, meta = load_blob()
     base = CAVE + filesz
     blob += atlas['table']                       # sprite rects (u16 x, y, w, h each) right after the code
+    blob += b'\0' * (-len(blob) % 16)             # keep the cave end 16-byte aligned (19 rects = 152 bytes) for the patches that append after this one
     assert base % 16 == 0 and filesz + len(blob) <= CAVE_LIMIT, 'cave too large'
     struct.pack_into('<I', blob, meta['cfg_vaddr'], base)
     struct.pack_into('<I', blob, meta['cfg_table'], base + meta['size'])
