@@ -121,6 +121,13 @@ int __attribute__((section(".text.first"), noinline, used)) hook_hud(void* v0, v
         text(0, buf, yc, 0, dx, yy + dy * 2.0f);
         k = 0; buf[k++] = 'O'; buf[k++] = ':'; k += puthex(buf + k, o0); buf[k] = 0;
         text(0, buf, yc, 0, dx, yy + dy * 3.0f);
+        /* seat clip as the anim builder computes it (0x125594 / 0x1255a0): seat = 0x3513bc(ped) (0xbc driver), clip = 0x35181c(type info, seat) */
+        {
+            int seat = -2, idx = -2; u64 pedo = s->pedid ? obj_of(b, s, s->pedid - 1) : 0;
+            if (flag && pedo && okti) { seat = ((int (*)(u64))(b + 0x3513bcul))(pedo); idx = ((int (*)(u64, int))(b + 0x35181cul))(ti, seat); }
+            k = 0; buf[k++] = 'C'; buf[k++] = ':'; k += put(buf + k, 's', seat); k += put(buf + k, 'i', idx); buf[k] = 0;
+            text(0, buf, yc, 0, dx, yy + dy * 4.0f);
+        }
     }
 #endif
     if (!flag) { s->on = 0; s->ped = 0; if (c0 != 0xffff && o0) s->pedid = c0 + 1; return r; }

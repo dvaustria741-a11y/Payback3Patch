@@ -35,6 +35,7 @@ def wr32(a, v): mu.mem_write(BASE + a, struct.pack('<I', v))
 blob_base = hud
 cfg = blob_base + sym['cfg_next_hud']; assert struct.unpack('<I', bytes(mu.mem_read(BASE + cfg, 4)))[0] >= cave
 wr32(cfg, STUB); wr32(blob_base + sym['cfg_next_tick'], STUB)
+mu.mem_write(BASE + 0x3513bc, struct.pack('<II', 0x52801780, 0xd65f03c0)); mu.mem_write(BASE + 0x35181c, struct.pack('<II', 0x528001a0, 0xd65f03c0))   # diag build: seat = 0xbc, clip = 13
 for fn in (0x22f308, 0x1caa50, 0x24f004): mu.mem_write(BASE + fn, struct.pack('<I', 0xd65f03c0))
 for fn in (0x24f6b4, 0x24f6d8): mu.mem_write(BASE + fn, struct.pack('<II', 0x1e261000, 0xd65f03c0))   # fmov s0,#16.0 ; ret   (glyph width / height stubs)
 def wf(a, v): mu.mem_write(BASE + a, struct.pack('<f', v))
