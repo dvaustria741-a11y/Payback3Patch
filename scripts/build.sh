@@ -82,14 +82,15 @@ python3 "$ROOT/scripts/patch_menu.py" "$WORK/stage/split_config.arm64_v8a.apk"
 # Play a song: write its 4-digit number (see tools/radio/README.md) into P3Radio.txt next to P3Patch.ini.
 python3 "$ROOT/scripts/patch_radio.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
-# In-game radio panel (opened by the stock radio button; drawn from the vehicle HUD with the game's own rect/text functions). P3_RADIO_UI=0 disables.
-python3 "$ROOT/scripts/patch_radio_ui.py" "$WORK/stage/split_config.arm64_v8a.apk"
-
 # Camera button in the vehicle HUD, next to the stock Radio button (toggles IN VEHICLE camera First/Third person; appends to the patch_menu cave, so it must run after patch_menu.py). P3_CAMERA_BTN=0 disables.
 python3 "$ROOT/scripts/patch_camera_btn.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
 # Own HUD images from assets/hud/hud.json (docs/CUSTOM_HUD.md). Must run after patch_camera_btn.py. P3_HUD_IMAGES=0 disables.
 python3 "$ROOT/scripts/patch_hud_images.py" "$WORK/stage/base.apk" "$WORK/stage/split_config.arm64_v8a.apk"
+
+# In-game radio panel v2 (opened by the stock radio button; drawn from the vehicle HUD with sprites from assets/radio_v2 + the game's text function). Its sprites go into the UI atlas
+# below the HUD images, so it runs after patch_hud_images.py (and after patch_menu.py: appends to the cave). P3_RADIO_UI=0 disables.
+python3 "$ROOT/scripts/patch_radio_ui.py" "$WORK/stage/base.apk" "$WORK/stage/split_config.arm64_v8a.apk"
 
 # Play the jump clip while walking/running too (the game only plays it when standing still). Its code goes in the patch_menu cave, so it runs after patch_menu.py. P3_RUNJUMP=0 disables.
 python3 "$ROOT/scripts/patch_jump.py" "$WORK/stage/split_config.arm64_v8a.apk"

@@ -111,7 +111,7 @@ def patch_so(data):
     assert base % 16 == 0
     words, L = build(base)
     code = struct.pack('<%dI' % len(words), *words)
-    assert filesz + len(code) <= 0x3000 + 0x2000, 'cave too large'
+    assert filesz + len(code) <= 0x3000 + 0x2000 + 0x4000, 'cave too large'   # same total as patch_hud_images / patch_minimap (0x9000); the radio panel v2 grew the cave
     d += code
     struct.pack_into('<QQ', d, PHDR_NOTE + 32, filesz + len(code), filesz + len(code))   # p_filesz, p_memsz
     put(d, SITE, b_(SITE, L['h_weight']))

@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Patch libpayback3.so (arm64) inside split_config.arm64_v8a.apk: in-game radio panel (v3.0.4 only, runs after patch_menu.py).
+"""Patch libpayback3.so (arm64) inside split_config.arm64_v8a.apk: in-game radio panel (v3.0.5, runs after patch_menu.py and patch_hud_images.py).
+usage: patch_radio_ui.py base.apk split_config.arm64_v8a.apk   (P3_RADIO_UI=0 disables)
+
+v2: the panel is drawn from sprites. This script also packs the sprites (tools/radio_ui/make_sprites.py, art in assets/radio_v2/) into the empty
+UI atlas area below the HUD images, in base.apk (Data/Additional/FE.amct), and appends the sprite rect table to the blob.
 
 Same approach as the AdarshMPro mod: tap the game's own radio button in the vehicle HUD and the panel opens.
   * Appends tools/radio_ui/radio_ui.c (committed build: assets/radio_ui.bin) to the menu cave (phdr #8, R+X PT_LOAD at CAVE).
@@ -12,11 +16,19 @@ Same approach as the AdarshMPro mod: tap the game's own radio button in the vehi
     patch_radio.py (station track = chosen song, elapsed = 0, stop stream). P3_RADIO_SWAPV=1 / P3_RADIO_SWAPT=1 swap colour byte order.
 Env: P3_RADIO_UI (default 1, 0 = off).
 """
-import hashlib, json, os, struct, sys, zipfile
+import hashlib, json, os, shutil, struct, subprocess, sys, tempfile, zipfile
+try:
+    import numpy, PIL, scipy
+except ImportError:
+    import importlib
+    _l = os.path.join(tempfile.gettempdir(), 'p3_pylibs')
+    subprocess.check_call([sys.executable, '-m', 'pip', 'install', '-q', '--target', _l, 'numpy', 'pillow', 'scipy'])
+    sys.path.insert(0, _l); importlib.invalidate_caches()
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+sys.path[:0] = [HERE, os.path.join(HERE, '..', 'tools', 'atlas'), os.path.join(HERE, '..', 'tools', 'radio_ui')]
 import patch_menu as M
 from patch_menu import bl_, w, put
+import amct, rgba4444 as R4, make_sprites, patch_glyphs as G
 
 LIB = M.LIB
 PHDR_NOTE = M.PHDR_NOTE
@@ -36,18 +48,19 @@ def load_blob():
     return bytearray(blob), meta
 
 
-GUARDS = {0x252138: 0xF0001C48, 0x22f308: 0x6DB63BEF, 0x22eb58: 0xFC1A0FE8, 0x1bc7b4: 0xA9BE7BFD, 0x1caa50: 0xA9BD7BFD,
+GUARDS = {0x24f004: 0xFC190FEE, 0x252138: 0xF0001C48, 0x22f308: 0x6DB63BEF, 0x22eb58: 0xFC1A0FE8, 0x1bc7b4: 0xA9BE7BFD, 0x1caa50: 0xA9BD7BFD,
           FN_TAP: 0x528000A8, FN_HUD: 0x6DB63BEF, FN_TICK: 0x6DB733ED}
 SITES = ((SITE_HUD, FN_HUD), (SITE_TAP, FN_TAP), (SITE_TICK, FN_TICK))
 
 
-def patch_so(data):
+def patch_so(data, atlas):
+    """-> (new lib bytes, applied?)"""
     d = bytearray(data)
     if not (len(d) > 0x400000 and all(w(d, a) == v for a, v in GUARDS.items()) and all(w(d, s) == bl_(s, f) for s, f in SITES)):
-        print('patch_radio_ui: lib is not v3.0.4, skipped'); return bytes(d)
+        print('patch_radio_ui: lib is not v3.0.5, skipped'); return bytes(d), False
     nt = struct.unpack_from('<IIQQQQQQ', d, PHDR_NOTE)
     if nt[0] == 4:
-        print('patch_radio_ui: patch_menu cave not present (P3_RUNTIME=0), skipped'); return bytes(d)
+        print('patch_radio_ui: patch_menu cave not present (P3_RUNTIME=0), skipped'); return bytes(d), False
     assert nt[0] == 1 and nt[1] == 5 and nt[3] == CAVE, 'phdr #8 is not the patch_menu cave'
     off, filesz = nt[2], nt[5]
     assert nt[6] == filesz and off + filesz == len(d), 'menu cave is not the last thing in the lib file'
@@ -56,8 +69,12 @@ def patch_so(data):
     assert ST_OFF + ST_SIZE <= M.MEMSZ_ADD
     blob, meta = load_blob()
     base = CAVE + filesz
+    blob += atlas['table']                       # sprite rects (u16 x, y, w, h each) right after the code
     assert base % 16 == 0 and filesz + len(blob) <= CAVE_LIMIT, 'cave too large'
     struct.pack_into('<I', blob, meta['cfg_vaddr'], base)
+    struct.pack_into('<I', blob, meta['cfg_table'], base + meta['size'])
+    for k in ('rx', 'ry', 'rw', 'rh'):
+        struct.pack_into('<I', blob, meta['cfg_' + k], atlas[k])
     struct.pack_into('<I', blob, meta['cfg_swapv'], 1 if os.environ.get('P3_RADIO_SWAPV') == '1' else 0)
     struct.pack_into('<I', blob, meta['cfg_swapt'], 1 if os.environ.get('P3_RADIO_SWAPT') == '1' else 0)
     d += blob
@@ -65,23 +82,49 @@ def patch_so(data):
     put(d, SITE_HUD, bl_(SITE_HUD, base))
     put(d, SITE_TAP, bl_(SITE_TAP, base + meta['tap_off']))
     put(d, SITE_TICK, bl_(SITE_TICK, base + meta['tick_off']))
-    return bytes(d)
+    return bytes(d), True
 
 
-def patch_apk(apk):
-    out = apk + '.new'
-    with zipfile.ZipFile(apk) as zi, zipfile.ZipFile(out, 'w') as zo:
-        for info in zi.infolist():
-            data = zi.read(info.filename)
-            if info.filename == LIB:
-                new = patch_so(data)
-                if new != data: print('patched', LIB, 'radio panel (vehicle HUD hook)')
-                data = new
-            zo.writestr(info, data, compress_type=info.compress_type)
-    os.replace(out, apk)
+def rezip(apk, name, data):
+    t = tempfile.mkdtemp(); p = os.path.join(t, name)
+    os.makedirs(os.path.dirname(p)); open(p, 'wb').write(data)
+    subprocess.run(['zip', '-q', '-X', '-0', os.path.abspath(apk), name], cwd=t, check=True); shutil.rmtree(t)
+
+
+def build_atlas(base):
+    """Sprites -> new FE.amct bytes, the sprite rect table and the pause glyph's atlas rect. Nothing is written yet."""
+    with zipfile.ZipFile(base) as z:
+        blob = z.read(G.ATLAS); dat = z.read(G.DAT)
+    hd, raw = amct.decode(blob)
+    assert (hd['fmt'], hd['w'], hd['h']) == (3, 2048, 2048), 'unexpected FE.amct layout'
+    words = R4.atlas_view(raw)
+    fx, fy, fw, fh = make_sprites.FREE
+    assert not words[fy:fy + fh, fx:fx + fw].any(), 'atlas area for the radio sprites is not empty (HUD images grew into it?)'
+    sp, meta = make_sprites.build()
+    pos = make_sprites.pack(sp)
+    table = b''
+    for n in make_sprites.ORDER:
+        x, y = pos[n]; h, w = sp[n].shape[:2]
+        words[y:y + h, x:x + w] = R4.pack(sp[n])             # true colour RGBA4444, see tools/atlas/rgba4444.py
+        table += struct.pack('<HHHH', x, y, w, h)
+    new = amct.encode(hd, R4.to_bytes(words)); amct.verify(new, R4.to_bytes(words))
+    ent, _ = G.entries(dat); s, _e = ent[0x1a2]
+    rw, rh, _o, rx, ry = struct.unpack_from('<HHbHH', dat, s)
+    return new, dict(table=table, rx=rx, ry=ry, rw=rw, rh=rh)
+
+
+def main(base, split):
+    if os.environ.get('P3_RADIO_UI', '1') == '0':
+        print('radio ui patch disabled'); return
+    new_atlas, atlas = build_atlas(base)
+    with zipfile.ZipFile(split) as z:
+        data = z.read(LIB)
+    new, applied = patch_so(data, atlas)
+    if not applied:
+        return
+    rezip(split, LIB, new); rezip(base, G.ATLAS, new_atlas)
+    print('patched', LIB, 'radio panel (vehicle HUD hook, %d sprites in the UI atlas)' % len(make_sprites.ORDER))
 
 
 if __name__ == '__main__':
-    if os.environ.get('P3_RADIO_UI', '1') == '0':
-        print('radio ui patch disabled'); sys.exit(0)
-    patch_apk(sys.argv[1])
+    main(*sys.argv[1:3])

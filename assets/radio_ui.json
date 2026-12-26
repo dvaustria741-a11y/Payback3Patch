@@ -1,9 +1,14 @@
 {
- "size": 5488,
- "cfg_swapv": 5460,
- "cfg_swapt": 5464,
- "cfg_vaddr": 5456,
- "tap_off": 5184,
- "tick_off": 5264,
- "sha1": "519f78966264c6b18e09438bbd5f2a19ee05adfa"
+ "size": 6208,
+ "cfg_swapv": 6192,
+ "cfg_swapt": 6160,
+ "cfg_vaddr": 5976,
+ "tap_off": 5768,
+ "tick_off": 5844,
+ "cfg_table": 6172,
+ "cfg_rx": 5968,
+ "cfg_ry": 5972,
+ "cfg_rw": 6164,
+ "cfg_rh": 6168,
+ "sha1": "0d8254d1feaa1ee2ba9f18fb3086074f406052c0"
 }
