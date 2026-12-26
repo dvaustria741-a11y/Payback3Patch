@@ -11,7 +11,7 @@ subprocess.check_call([shutil.which('llvm-objcopy-18') or shutil.which('llvm-obj
 out = subprocess.check_output([shutil.which('llvm-nm-18') or shutil.which('llvm-nm'), elf]).decode()
 sym = {l.split()[2]: int(l.split()[0], 16) for l in out.splitlines() if len(l.split()) == 3 and l.split()[2].startswith(('cfg_', 'hook_'))}
 d = open(raw, 'rb').read(); d += b'\0' * (-len(d) % 16)
-assert sym['hook_tick'] == 0 and set(sym) == {'cfg_vaddr', 'hook_tick', 'hook_anim'}, sym
+assert sym['hook_tick'] == 0 and set(sym) == {'cfg_vaddr', 'hook_tick', 'hook_anim', 'hook_jump'}, sym
 open(A + '/climb_code.bin', 'wb').write(d)
 json.dump(dict(sym=sym, size=len(d), sha1=hashlib.sha1(d).hexdigest()), open(A + '/climb_code.json', 'w'), indent=1)
 print('climb_code.bin', len(d), 'bytes', sym)

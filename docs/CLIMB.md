@@ -6,3 +6,9 @@ Code: `tools/climb/climb.c` (build: `python3 tools/climb/build.py`, clang-18 + l
 - Rays: `0x50eec8(float origin[3], float dir[3], void** hit, s0 = tmin, s1 = tmax)` -> hit t (>= tmax = miss); hit record normal at `+4` (nx, ny up, nz). Static world only; dynamic objects `0x369ab0` are not used yet.
 - State at BSS `0x537ed00` (free block up to `0x537ee58`). Clip frame map: `assets/climb.json` (run_jump 0-8, reach 9-28, hang 31-54, pull 57-91, stand 94-118, vault 119-140).
 - Untested on a device: see README.
+
+## v4 (ledge climb changes; read from the lib, emulated only)
+- Hang: after the reach the climb stays in mode 2 (hang clip frames 31-54 ping-pong, ped held still) until Jump is pressed again (>15 ticks into the hang), then the pull-up runs. Jump press = byte `w1` of the player jump call `bl 0x365044` at `0x2d6c40` (the game clears the byte right after), recorded by `hook_jump` into `State.jmp`.
+- Weapon: the ped's displayed weapon id is `+0xadc` (synced from the selected weapon `+0x604`); the game holsters with `+0xadc = 0x14`, `+0xb08 = 0`, `+0xb10 = 0` (see `0x3e27d4`) and restores by copying `+0x604` back (`0x3e173c`). The climb does the same every tick and restores at the end.
+- Motion: cubic Hermite path (speed continuous, tangent 0 at holds) and `v = path speed + 0.6 * error` instead of a stop-and-go smoothstep per segment, to remove the camera shake.
+- State fields appended after `nk`: `jmp`, `wpn`, `hang` (size 184 of the 0x118 free block).

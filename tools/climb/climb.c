@@ -3,7 +3,9 @@
  *  hook_anim  (at 0x127314, replaces `bl 0x364adc`, the moving-jump layer builder): while the local ped climbs it returns clip 35 with weight 1 and
  *             phase = frame/8 (frame f of the slot-35 clip, see tools/anim/make_climb.py); otherwise it calls the real builder.
  * Trigger: the game's own jump just started (velocity y == the jump constant) while a low wall / ledge is straight ahead.
- * Motion: every tick the ped velocity is set so the ped follows a key-framed path (closed loop on the real position, collisions stay on). */
+ * Motion: every tick the ped velocity is set so the ped follows a smooth key-framed path (path speed + a soft correction towards the real position, collisions stay on).
+ *  hook_jump  (at 0x2d6c40, replaces `bl 0x365044`, the player jump call): records the Jump button press (its byte is cleared by the game right after the call), then runs the real code.
+ * Ledge climb: reach -> HANG (mode 2, loops the hang clip, ped held still) until Jump is pressed again -> pull up -> stand. The held weapon is holstered during the climb (displayed weapon id +0xadc = 0x14) and restored after. */
 typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; typedef unsigned long u64; typedef int i32; typedef short i16; typedef signed char i8;
 const volatile u32 cfg_vaddr = 0;
 #define ST 0x537ed00ul
@@ -12,6 +14,7 @@ const volatile u32 cfg_vaddr = 0;
 #define PEDS 0x2faed38ul
 #define RAY_STATIC 0x50eec8ul   /* float (vec3* origin, vec3* dir, void** hit, s0=tmin, s1=tmax) -> hit t (>= tmax = miss) */
 #define ANIM_ORIG 0x364adcul
+#define JUMP_ORIG 0x365044ul
 #define CLIP 35
 #define JUMP_VY 0x3dc80577u
 #define F_REACH 9
@@ -21,10 +24,12 @@ const volatile u32 cfg_vaddr = 0;
 #define F_VAULT 119
 #define F_VAULT_END 140
 typedef struct { u32 mode, ticks, cool, vault; u64 ped; u32 guard, pg; i32 hp, pad; i32 rfd, wfd; float f, off;
-                 float kf[7], kx[7], kz[7], ky[7]; u32 nk; } State;
+                 float kf[7], kx[7], kz[7], ky[7]; u32 nk; u32 jmp, wpn, hang; } State;
 typedef float (*ray_t)(float*, float*, void**, float, float);
 typedef u32 (*anim_t)(void*, float*, float*);
 u32 hook_anim(void* ped, float* ph, float* wt);
+u32 hook_jump(u64 ped, u32 j, u32 dt);
+typedef u32 (*jump_t)(u64, u32, u32);
 void climb_tick_c(u64 ped);
 static u64 base(void) { u64 p; __asm__("adr %0, cfg_vaddr" : "=r"(p)); return p - cfg_vaddr; }
 static long sys(long n, long a, long b, long c, long d) {
@@ -61,15 +66,32 @@ static float ray(u64 b, volatile State* s, float ox, float oy, float oz, float d
     return t;
 }
 static void key(volatile State* s, float f, float x, float y, float z) { u32 i = s->nk++; s->kf[i] = f; s->kx[i] = x; s->ky[i] = y; s->kz[i] = z; }
+static float tan_(volatile float* a, volatile State* s, u32 i) {   /* key tangent: zero at the ends and next to a hold (equal neighbours), else the chord slope */
+    if (i == 0 || i + 1 >= s->nk) return 0.0f;
+    if (a[i] == a[i - 1] || a[i] == a[i + 1]) return 0.0f;
+    return (a[i + 1] - a[i - 1]) / (s->kf[i + 1] - s->kf[i - 1]);
+}
+static float herm(volatile float* a, volatile State* s, u32 i, float u, float h) {
+    float u2 = u * u, u3 = u2 * u;
+    return (2 * u3 - 3 * u2 + 1) * a[i - 1] + (u3 - 2 * u2 + u) * h * tan_(a, s, i - 1) + (-2 * u3 + 3 * u2) * a[i] + (u3 - u2) * h * tan_(a, s, i);
+}
 static void target(volatile State* s, float f, float* x, float* y, float* z) {
     u32 i = 1;
     while (i < s->nk - 1 && f > s->kf[i]) i++;
-    float f0 = s->kf[i - 1], f1 = s->kf[i], u = (f - f0) / (f1 - f0);
+    float f0 = s->kf[i - 1], f1 = s->kf[i], h = f1 - f0, u = (f - f0) / h;
     if (u < 0) u = 0; if (u > 1) u = 1;
-    u = u * u * (3.0f - 2.0f * u);               /* smoothstep per segment */
-    *x = s->kx[i - 1] + (s->kx[i] - s->kx[i - 1]) * u; *y = s->ky[i - 1] + (s->ky[i] - s->ky[i - 1]) * u; *z = s->kz[i - 1] + (s->kz[i] - s->kz[i - 1]) * u;
+    *x = herm(s->kx, s, i, u, h); *y = herm(s->ky, s, i, u, h); *z = herm(s->kz, s, i, u, h);   /* cubic Hermite: speed is continuous, no stop at every key */
 }
-static float rate(float f) { return (f >= F_HANG && f < F_PULL - 1) ? 1.6f : 0.8f; }
+static void holster(volatile State* s, u64 ped, int on) {   /* the game's own holster: displayed weapon id (+0xadc) = 0x14 (none); restoring copies the selected weapon (+0x604) back */
+    volatile i32* w = (volatile i32*)(ped + 0xadc);
+    if (on) { s->wpn = 1; if (*w != 0x14) { *w = 0x14; *(volatile u64*)(ped + 0xb08) = 0; *(volatile u8*)(ped + 0xb10) = 0; } }
+    else if (s->wpn) { s->wpn = 0; *w = *(volatile i32*)(ped + 0x604); *(volatile u64*)(ped + 0xb08) = 0; *(volatile u8*)(ped + 0xb10) = 0; }
+}
+static void finish(volatile State* s, u64 ped) {
+    volatile float* V = (volatile float*)(ped + 0x210);
+    V[0] = 0; V[1] = 0; V[2] = 0; holster(s, ped, 0);
+    s->mode = 0; s->cool = 45; s->hang = 0; if (s->guard > 90) s->guard = 90;
+}
 
 static void try_start(u64 b, volatile State* s, u64 ped) {
     volatile float* P = (volatile float*)(ped + 0x1cc);
@@ -110,7 +132,7 @@ static void try_start(u64 b, volatile State* s, u64 ped) {
         key(s, 94, wx + dx * 0.30f, ty, wz + dz * 0.30f); key(s, F_STAND_END, wx + dx * 0.60f, ty, wz + dz * 0.60f);
         s->f = F_REACH;
     }
-    s->ped = ped; s->ticks = 0; s->mode = 1; s->hp = *(volatile i16*)(ped + 0x600); s->guard = 600;
+    s->ped = ped; s->ticks = 0; s->mode = 1; s->jmp = 0; s->hang = 0; s->pad = 0; holster(s, ped, 1); s->hp = *(volatile i16*)(ped + 0x600); s->guard = 600;
 }
 
 void __attribute__((noinline, used)) climb_tick_c(u64 ped) {
@@ -123,20 +145,32 @@ void __attribute__((noinline, used)) climb_tick_c(u64 ped) {
     if (s->mode) {
         if (ped != s->ped) return;                                  /* other peds: nothing */
         volatile float* P = (volatile float*)(ped + 0x1cc); volatile float* V = (volatile float*)(ped + 0x210);
-        float tx, ty, tz;
-        s->f += rate(s->f); s->ticks++;
+        float ox, oy, oz, tx, ty, tz;
         float fe = s->vault ? F_VAULT_END : F_STAND_END;
-        float fq = s->f > fe ? fe : s->f;
-        target(s, fq, &tx, &ty, &tz); ty += s->off;
+        float pf0 = s->mode == 2 ? 28.0f : (s->f > fe ? fe : s->f);
+        target(s, pf0, &ox, &oy, &oz);
+        if (s->mode == 2) {                                         /* HANG: held still, hang clip ping-pongs, waits for Jump */
+            s->hang++; s->guard = 300; s->f += s->pad ? -0.8f : 0.8f;
+            if (s->f >= 54.0f) { s->f = 54.0f; s->pad = 1; } if (s->f <= (float)F_HANG) { s->f = (float)F_HANG; s->pad = 0; }
+            if (s->hang <= 15) s->jmp = 0;
+            else if (s->jmp) { s->jmp = 0; s->mode = 1; s->f = (float)F_PULL - 1.0f; s->ticks = 0; s->hang = 0; }   /* Jump again: pull up */
+        } else {
+            s->f += 0.8f; s->ticks++;
+            if (!s->vault && s->f >= (float)F_HANG && s->f < (float)F_PULL - 1.0f) { s->mode = 2; s->f = (float)F_HANG; s->pad = 0; s->hang = 0; s->jmp = 0; }
+        }
+        float pf = s->mode == 2 ? 28.0f : (s->f > fe ? fe : s->f);
+        target(s, pf, &tx, &ty, &tz); ty += s->off; oy += s->off;
         float ex = tx - P[0], ey = ty - P[1], ez = tz - P[2];
         i16 hp = *(volatile i16*)(ped + 0x600);
-        if (s->ticks > 400 || hp <= 0 || *(volatile u64*)(ped + 0x648) || ex * ex + ey * ey + ez * ez > 2.25f || s->f > fe + 1.0f) {   /* done / aborted */
-            V[0] = 0; V[1] = 0; V[2] = 0; s->mode = 0; s->cool = 45; if (s->guard > 90) s->guard = 90; return;
-        }
-        float cl = 0.10f; if (ex > cl) ex = cl; if (ex < -cl) ex = -cl; if (ez > cl) ez = cl; if (ez < -cl) ez = -cl; if (ey > cl) ey = cl; if (ey < -cl) ey = -cl;
-        V[0] = ex; V[1] = ey; V[2] = ez;                            /* m per tick: reaches the key-frame position on the next physics step */
+        holster(s, ped, 1);
+        if (s->ticks > 400 || hp <= 0 || *(volatile u64*)(ped + 0x648) || ex * ex + ey * ey + ez * ez > 2.25f || s->f > fe + 1.0f) { finish(s, ped); return; }   /* done / aborted */
+        float k = 0.6f;                                             /* path speed + a soft pull towards the path: smooth, no stop-and-go */
+        float vx = (tx - ox) + k * ex, vy = (ty - oy) + k * ey, vz = (tz - oz) + k * ez;
+        float cl = 0.10f; if (vx > cl) vx = cl; if (vx < -cl) vx = -cl; if (vz > cl) vz = cl; if (vz < -cl) vz = -cl; if (vy > cl) vy = cl; if (vy < -cl) vy = -cl;
+        V[0] = vx; V[1] = vy; V[2] = vz;                            /* m per tick */
         return;
     }
+    s->jmp = 0;
     if (s->cool) return;
     float vy = *(volatile float*)(ped + 0x214);
     u32 wasg = s->pg; s->pg = *(volatile u32*)(ped + 0x4c0) != 0;
@@ -150,6 +184,12 @@ u32 __attribute__((noinline, used)) hook_anim(void* ped, float* ph, float* wt) {
     u64 b = base(); volatile State* s = (volatile State*)(b + ST);
     if (s->mode && (u64)ped == s->ped) { *wt = 1.0f; *ph = s->f * 0.125f; return CLIP; }
     return ((anim_t)(b + ANIM_ORIG))(ped, ph, wt);
+}
+
+u32 __attribute__((noinline, used)) hook_jump(u64 ped, u32 j, u32 dt) {
+    u64 b = base(); volatile State* s = (volatile State*)(b + ST);
+    if (j & 0xff) s->jmp = 1;
+    return ((jump_t)(b + JUMP_ORIG))(ped, j, dt);
 }
 
 __asm__(

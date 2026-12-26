@@ -2,14 +2,14 @@
 """Parkour / climbing (tools/climb/climb.c -> assets/climb_code.bin; clip frames in slot 35 come from patch_anim.py + assets/climb.bin; docs/CLIMB.md).
 Jump towards a low wall / ledge (0.55-2.0 m): under 1.2 m the character vaults over it, higher it reaches, hangs (climb idle), pulls up and stands on top.
 usage: patch_climb.py split_config.arm64_v8a.apk   (after patch_menu.py, patch_jump.py and patch_helmet.py; before patch_licm.py; P3_CLIMB=0 disables)
-Sites (v3.0.5): 0x2d8260 `bl 0x364ac8` in the player update (stores the desired-move vector) -> hook_tick; 0x127314 `bl 0x364adc` in the anim builder (moving-jump layer) -> hook_anim."""
+Sites (v3.0.5): 0x2d8260 `bl 0x364ac8` in the player update (stores the desired-move vector) -> hook_tick; 0x127314 `bl 0x364adc` in the anim builder (moving-jump layer) -> hook_anim; 0x2d6c40 `bl 0x365044` (player jump, w1 = Jump button byte) -> hook_jump."""
 import hashlib, json, os, struct, sys, zipfile
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import patch_menu as M
 from patch_menu import bl_, w, put
 
-SITE_TICK, SITE_ANIM = 0x2d8260, 0x127314
-OLD_TICK, OLD_ANIM = 0x364ac8, 0x364adc
+SITE_TICK, SITE_ANIM, SITE_JUMP = 0x2d8260, 0x127314, 0x2d6c40
+OLD_TICK, OLD_ANIM, OLD_JUMP = 0x364ac8, 0x364adc, 0x365044
 CAVE_LIMIT = 0x20000
 
 
@@ -23,9 +23,9 @@ def bl_target(d, a):
 
 def patch_so(data):
     d = bytearray(data)
-    if not (len(d) > 0x400000 and (w(d, SITE_TICK) >> 26) == 0x25 and (w(d, SITE_ANIM) >> 26) == 0x25):
+    if not (len(d) > 0x400000 and (w(d, SITE_TICK) >> 26) == 0x25 and (w(d, SITE_ANIM) >> 26) == 0x25 and (w(d, SITE_JUMP) >> 26) == 0x25):
         print('patch_climb: unexpected lib, skipped'); return bytes(d)
-    if bl_target(d, SITE_TICK) != OLD_TICK or bl_target(d, SITE_ANIM) != OLD_ANIM:
+    if bl_target(d, SITE_TICK) != OLD_TICK or bl_target(d, SITE_ANIM) != OLD_ANIM or bl_target(d, SITE_JUMP) != OLD_JUMP:
         print('patch_climb: sites are not the stock calls (other lib version or already patched), skipped'); return bytes(d)
     nt = struct.unpack_from('<IIQQQQQQ', d, M.PHDR_NOTE)
     if nt[0] == 4:
@@ -44,6 +44,7 @@ def patch_so(data):
     struct.pack_into('<QQ', d, M.PHDR_NOTE + 32, size + len(code), size + len(code))
     put(d, SITE_TICK, bl_(SITE_TICK, at + sym['hook_tick']))
     put(d, SITE_ANIM, bl_(SITE_ANIM, at + sym['hook_anim']))
+    put(d, SITE_JUMP, bl_(SITE_JUMP, at + sym['hook_jump']))
     return bytes(d)
 
 

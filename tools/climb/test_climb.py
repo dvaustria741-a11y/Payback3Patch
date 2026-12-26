@@ -87,10 +87,15 @@ mu.mem_write(PED + 0x4c0, struct.pack('<I', 1))
 mu.mem_write(PED + 0x214, struct.pack('<f', 0.0)); tick()          # grounded tick before the jump
 mu.mem_write(PED + 0x214, struct.pack('<I', 0x3dc80577))
 vel = None
+hang_ticks = [0]
+mu.mem_write(PED + 0x604, struct.pack('<i', 5)); mu.mem_write(PED + 0xadc, struct.pack('<i', 5))
 path = []
 for t in range(500):
     p, v = tick()
     mode = st()[0]
+    if mode == 2:
+        hang_ticks[0] += 1
+        if hang_ticks[0] == 120: print('t=%d still hanging (mode 2) after 120 ticks, pos' % t, getf(PED + 0x1cc), 'weapon shown', struct.unpack('<i', mu.mem_read(PED + 0xadc, 4))[0]); mu.mem_write(ST + 172, struct.pack('<I', 1)); print('-> Jump pressed again')
     # physics: next tick position += velocity (while climbing) / gravity otherwise
     if mode:
         np_ = [p[i] + v[i] for i in range(3)]
@@ -106,7 +111,7 @@ for t in range(500):
         w, ph = getf(PH + 4, 1)[0], getf(PH, 1)[0]
         print('t=%3d f=%.1f ped=(%.2f,%.2f,%.2f) clip=%d weight=%.1f frame=%.1f' % (t, struct.unpack('<f', mu.mem_read(ST + 32, 4))[0], *np_, r, w, ph * 8))
     path.append(mode)
-    if t > 0 and not mode: print('finished at tick', t, 'final pos', getf(PED + 0x1cc), 'vel', getf(PED + 0x210)); break
+    if t > 0 and not mode: print('finished at tick', t, 'final pos', getf(PED + 0x1cc), 'vel', getf(PED + 0x210), 'weapon shown', struct.unpack('<i', mu.mem_read(PED + 0xadc, 4))[0]); break
 else:
     print('never finished')
 
