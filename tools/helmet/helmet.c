@@ -3,10 +3,10 @@
  *   hook_hud   0x215230  vehicle HUD draw (x0 = the vehicle, x1): runs the previous hook, then draws the HELMET button (glyph 0x2a3), handles its tap,
  *              gives back part of the health lost while the helmet is on, and prints a probe line (vehicle type bytes) so the bike rule can be read from a device.
  *   hook_tick  0x329ea4  frame loop: runs the previous hook, switches the helmet off when the local ped is no longer driving.
- * Driving = the game's own test in 0x26be3c: ped+0x648 (vehicle) is not null and the byte at ped+0x7e4 is 2. All ped/vehicle reads are fault-safe (pipe + EFAULT, like tools/hud/hud.c).
+ * Driving = the player entry has a vehicle id (+0xc2 != 0xffff) whose object is a vehicle (type byte 0), see local_ped. All ped/vehicle reads are fault-safe (pipe + EFAULT, like tools/hud/hud.c).
  * Game data (lib-relative, all read from the lib): TX/TY tap 0x5d6570/74 (-1 none), RW/RH render size 0x2ac5db8/bc, pause byte 0x2f54645, TEXT 0x22f308, MEAS 0x22eb58,
  *   CLICK 0x1caa50 (0x20, 0xac44), local ped: slot 0x2faeb70, table 0x2fb2d40 (256 byte entries, u16 id at +0xc2, or +0xc0 when +0xc2 is 0xffff), pointers 0x2faed38,
- *   ped health i16 at +0x600, ped vehicle pointer at +0x648 (read in 0x26bd6c), vehicle+0x18 = type info.
+ *   ped health i16 at +0x600, vehicle+0x18 = type info.
  * State (patch_menu zero page + 0x700): u32 on, i32 last health, u64 ped. Not tested in game. */
 typedef unsigned int u32; typedef int i32; typedef unsigned long u64; typedef unsigned short u16; typedef unsigned char u8; typedef short i16;
 const volatile u32 cfg_vaddr = 0, cfg_next_hud = 0, cfg_next_tick = 0;
@@ -55,20 +55,28 @@ static int safe_read(volatile State* s, const void* src, void* dst, long n) {
     return sys(63, s->rfd - 1, (long)dst, n, 0) == n;                       /* read(rfd, dst, n) */
 }
 
-/* Local ped pointer (0 = none) and, when it is driving, its vehicle. */
+/* Local player entry (table at PEDTAB, 256 bytes each): u16 +0xc0 = ped id, u16 +0xc2 = vehicle id (0xffff = none). Both index the object pointer table at PEDS.
+ * The game's camera selector (0x26bd6c) takes the +0xc2 object when there is one and treats an object whose type info byte (+0x18 -> +0x41) is 0 as a vehicle.
+ * Returns the ped pointer (0 = none); *veh = the vehicle the ped is in (0 = on foot). */
+static u64 obj_of(u64 b, volatile State* s, u32 id) {
+    if (id & 0x8000) return 0;
+    u64 p = 0;
+    if (!safe_read(s, (const void*)(b + PEDS + (u64)id * 8), &p, 8)) return 0;
+    if (p < 0x10000 || (p & 7) || (p >> 47)) return 0;
+    return p;
+}
 static u64 local_ped(u64 b, volatile State* s, u64* veh) {
     *veh = 0;
     i32 slot = *(volatile i32*)(b + SLOT);
     if (slot < 0 || slot > 15) return 0;
     const u8* e = (const u8*)(b + PEDTAB + (u64)slot * 256);
-    u32 id = *(const volatile u16*)(e + 0xc2);
-    if (id == 0xffff) id = *(const volatile u16*)(e + 0xc0);
-    if (id & 0x8000) return 0;
-    u64 p = 0;
-    if (!safe_read(s, (const void*)(b + PEDS + (u64)id * 8), &p, 8)) return 0;
-    if (p < 0x10000 || (p & 7) || (p >> 47)) return 0;
-    u64 v = 0; u8 st = 0;
-    if (safe_read(s, (const void*)(p + 0x648), &v, 8) && safe_read(s, (const void*)(p + 0x7e4), &st, 1) && v && st == 2) *veh = v;
+    u32 pid = *(const volatile u16*)(e + 0xc0), vid = *(const volatile u16*)(e + 0xc2);
+    u64 p = obj_of(b, s, pid);
+    if (vid != 0xffff) {
+        u64 v = obj_of(b, s, vid), ti = 0; u8 kind = 1;
+        if (v && safe_read(s, (const void*)(v + 0x18), &ti, 8) && ti >= 0x10000 && !(ti & 7) && !(ti >> 47)
+            && safe_read(s, (const void*)(ti + 0x41), &kind, 1) && kind == 0) *veh = v;
+    }
     return p;
 }
 
@@ -90,7 +98,7 @@ int __attribute__((section(".text.first"), noinline, used)) hook_hud(void* v0, v
     u64 veh; u64 p = local_ped(b, s, &veh);
     if (!veh) { s->on = 0; s->ped = 0; return r; }      /* the button exists only while driving */
     text_t text = (text_t)(b + TEXT_FN); glyph_t glyph = (glyph_t)(b + GLYPH_FN);
-    float x = W * 0.03f, y = H * 0.47f;
+    float x = W * 0.9488f, y = H * 0.343f;   /* right column, directly under the money; same x as the Camera button */
     float w = ((gdim_t)(b + GW_FN))(HELMET_GLYPH), h = ((gdim_t)(b + GH_FN))(HELMET_GLYPH);
     if (!(w > 1.0f && h > 1.0f)) { w = 100.0f; h = 100.0f; }
     i32 tx = *(volatile i32*)(b + A_TX);

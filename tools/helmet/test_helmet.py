@@ -42,13 +42,13 @@ def wi(a, v): mu.mem_write(BASE + a, struct.pack('<i', v))
 wf(0x2ac5db8, 2000.0); wf(0x2ac5dbc, 1000.0); wi(0x5d6570, -1); wi(0x5d6574, -1)
 mu.mem_write(BASE + 0x2f54645, b'\0')
 slot = 0; wi(0x2faeb70, slot)
-ent = 0x2fb2d40; mu.mem_write(BASE + ent + 0xc2, struct.pack('<H', 5))
+ent = 0x2fb2d40; mu.mem_write(BASE + ent + 0xc0, struct.pack('<H', 5)); mu.mem_write(BASE + ent + 0xc2, struct.pack('<H', 6))
 ped = HEAP + 0x1000
 mu.mem_write(BASE + 0x2faed38 + 5 * 8, struct.pack('<Q', ped))   # NB: runtime check wants a pointer < 2^47 and 8-aligned; HEAP is fine
 mu.mem_write(ped + 0x600, struct.pack('<h', 100))
 mu.mem_write(HEAP + 0x2000 + 0x18, struct.pack('<Q', HEAP + 0x3000))   # veh+0x18 -> type info
 mu.mem_write(HEAP + 0x3000 + 0x4a0, b'\x07'); mu.mem_write(HEAP + 0x3000 + 0x4b6, b'\x01'); mu.mem_write(HEAP + 0x3000 + 0x41, b'\x00')
-mu.mem_write(ped + 0x648, struct.pack('<Q', HEAP + 0x2000)); mu.mem_write(ped + 0x7e4, b'\x02')
+mu.mem_write(BASE + 0x2faed38 + 6 * 8, struct.pack('<Q', HEAP + 0x2000))
 
 PIPE = bytearray()
 def intr(uc, no, ud):
@@ -75,17 +75,17 @@ on = lambda: struct.unpack('<I', bytes(mu.mem_read(BASE + 0x537e558, 4)))[0]
 hp = lambda: struct.unpack('<h', bytes(mu.mem_read(ped + 0x600, 2)))[0]
 VEH = HEAP + 0x2000
 call(hud, VEH, 0); assert on() == 0
-# tap on the button: x = 2000*0.03 = 60, y = 1000*0.47 = 470, size 16 x 16 (stub)
-wi(0x5d6570, 66); wi(0x5d6574, 478); call(hud, VEH, 0); assert on() == 1, on(); assert struct.unpack('<i', bytes(mu.mem_read(BASE + 0x5d6570, 4)))[0] == -1
+# tap on the button: x = 2000*0.9488 = 1897, y = 1000*0.343 = 343, size 16 x 16 (stub)
+wi(0x5d6570, 1900); wi(0x5d6574, 350); call(hud, VEH, 0); assert on() == 1, on(); assert struct.unpack('<i', bytes(mu.mem_read(BASE + 0x5d6570, 4)))[0] == -1
 call(hud, VEH, 0); assert hp() == 100
 mu.mem_write(ped + 0x600, struct.pack('<h', 80)); call(hud, VEH, 0)       # lost 20 -> give back 8
 assert hp() == 88, hp()
 mu.mem_write(ped + 0x600, struct.pack('<h', 0)); call(hud, VEH, 0); assert hp() == 0     # death is not undone
 call(tick); assert on() == 1
-mu.mem_write(ped + 0x7e4, b'\x00'); call(tick); assert on() == 0          # got off: helmet off
-mu.mem_write(ped + 0x7e4, b'\x02'); call(hud, VEH, 0); assert on() == 0
-mu.mem_write(ped + 0x7e4, b'\x00'); wi(0x5d6570, 66); wi(0x5d6574, 478); call(hud, VEH, 0); assert on() == 0   # on foot: no button, tap ignored
-mu.mem_write(ped + 0x7e4, b'\x02')
+mu.mem_write(BASE + ent + 0xc2, struct.pack('<H', 0xffff)); call(tick); assert on() == 0          # got off: helmet off
+mu.mem_write(BASE + ent + 0xc2, struct.pack('<H', 6)); call(hud, VEH, 0); assert on() == 0
+mu.mem_write(BASE + ent + 0xc2, struct.pack('<H', 0xffff)); wi(0x5d6570, 1900); wi(0x5d6574, 350); call(hud, VEH, 0); assert on() == 0   # on foot: no button, tap ignored
+mu.mem_write(BASE + ent + 0xc2, struct.pack('<H', 6))
 wi(0x5d6570, 5); wi(0x5d6574, 5); call(hud, VEH, 0); assert on() == 0
-mu.mem_write(ped + 0x648, struct.pack('<Q', 0)); wi(0x5d6570, 66); wi(0x5d6574, 478); call(hud, VEH, 0); assert on() == 0
+mu.mem_write(BASE + 0x2faed38 + 6 * 8, struct.pack('<Q', 0)); wi(0x5d6570, 1900); wi(0x5d6574, 350); call(hud, VEH, 0); assert on() == 0
 print('helmet test OK')
