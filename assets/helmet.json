@@ -1,0 +1,11 @@
+{
+ "sym": {
+  "hook_hud": 0,
+  "cfg_vaddr": 1964,
+  "cfg_next_hud": 1968,
+  "hook_tick": 1912,
+  "cfg_next_tick": 1972
+ },
+ "size": 2000,
+ "sha1": "8221816d551570014bd547453a7fb760a44382f8"
+}
