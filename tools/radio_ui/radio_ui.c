@@ -59,7 +59,7 @@ typedef unsigned char u8;
 #define ROWS 5
 #define PRESS_FRAMES 8u
 
-enum { P_NONE, P_PREV, P_NEXT, P_ST, P_CLOSE, P_UP, P_DOWN, P_ROW0 = 16 };
+enum { P_NONE, P_PREV, P_NEXT, P_ST, P_CLOSE, P_UP, P_DOWN, P_SW, P_ROW0 = 16 };
 
 typedef struct { u32 init; float anim; i32 want; i32 top; i32 lastcur; u32 frame; u32 lastdraw; u32 pad; u64 veh; u32 pid; u32 pframe; } State;
 typedef struct { float yoff, u0, v0, u1, v1, w, h; } Glyph;
@@ -204,6 +204,14 @@ static void next_station(void* veh) {
 
 static void press(volatile State* s, u32 id) { s->pid = id; s->pframe = s->frame; }
 
+static void toggle_radio(void* veh, i32 active) {
+    if (!veh) return;
+    volatile u8* b = (volatile u8*)((u64)veh + 0x7ffu);
+    ((click_t)(libbase() + CLICK_FN))(0x20, 0xac44);
+    if (active) { for (i32 i = 0; i < 8 && *b != 5u; i++) *b = (u8)((next_t)(libbase() + NEXT_FN))(*b); }
+    else { *b = (u8)((next_t)(libbase() + NEXT_FN))(*b); }
+    RDU(A_NAMETIMER) = 0x168;
+}
 static void handle_tap(const Lay* l, float rx, float ry, i32 active, i32 cur, i32 n, volatile State* s) {
     float k = l->k;
     float px = (rx - l->left) / k, py = (ry - l->top) / k;
@@ -213,6 +221,7 @@ static void handle_tap(const Lay* l, float rx, float ry, i32 active, i32 cur, i3
     if (in_box(px, py, PREV_X - 4, BTN_Y - 6, bw + 8, bh + 12)) { press(s, P_PREV); if (active && n > 0) apply_pick((u32)((cur <= 0) ? n - 1 : cur - 1)); return; }
     if (in_box(px, py, NEXT_X - 4, BTN_Y - 6, bw + 8, bh + 12)) { press(s, P_NEXT); if (active && n > 0) apply_pick((u32)((cur < 0 || cur + 1 >= n) ? 0 : cur + 1)); return; }
     if (in_box(px, py, ST_X - 4, BTN_Y - 6, ST_W + 10, bh + 12)) { press(s, P_ST); next_station((void*)s->veh); return; }
+    if (in_box(px, py, SW_X - 6, SW_Y - 8, SW_W + 12, 56)) { press(s, P_SW); toggle_radio((void*)s->veh, active); return; }
     if (in_box(px, py, COL_X - 6, UP_Y - 4, uw + 12, uh + 12)) { press(s, P_UP); if (s->top > 0) s->top--; return; }
     if (in_box(px, py, COL_X - 6, DOWN_Y - 8, uw + 12, uh + 12)) { press(s, P_DOWN); if (s->top + ROWS < n) s->top++; return; }
     if (px > LIST_X && px < LIST_X + LIST_W && py > LIST_Y && py < LIST_Y + ROWS * ROW_STEP) {
@@ -300,7 +309,7 @@ static void draw_panel(const Lay* l, float e, i32 active, i32 cur, i32 n, i32 st
         char nb[4];
         nb[0] = (char)('0' + (idx + 1) / 10); nb[1] = (char)('0' + (idx + 1) % 10); nb[2] = 0;
         draw_text(nb, sel ? orange : grey, 0, rx + 28.0f * k, ry + ROW_H * 0.5f * k, l);
-        if (sel) fix(&c, SP_EQ1 + (i32)((s->frame >> 3) & 3u), rx + 66.0f * k, ry + (ROW_H * k - SPR_H[SP_EQ1] * f) * 0.5f);
+        if (sel) fix(&c, SP_EQ1 + (i32)((s->pad >> 3) & 3u), rx + 84.0f * k, ry + (ROW_H * k - SPR_H[SP_EQ1] * f) * 0.5f);
         fit_name(buf, song_name(idx), (LIST_W - 130.0f) * k, LAYER);
         draw_text(buf, white, 0, rx + 112.0f * k, ry + ROW_H * 0.5f * k, l);
     }
@@ -335,6 +344,7 @@ int __attribute__((section(".text.radio_ui_hook"), noinline, used)) radio_ui_hoo
     if (s->want && !s->veh) s->veh = (u64)veh;
     if (s->want && s->veh != (u64)veh) { s->want = 0; s->veh = 0; }
     s->lastdraw = s->frame;
+    s->pad++;
     Lay l;
     layout(&l, W, H);
     i32 st = RDI(A_STATE);

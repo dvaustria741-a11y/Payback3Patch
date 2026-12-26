@@ -70,7 +70,7 @@ def render(out, bg=None, W=2400, H=1080, active=True, cur=0, top=0, frame=0, pre
         ry = oy + (Lo['LIST_Y'] + r * Lo['ROW_STEP']) * k; rx = ox + Lo['LIST_X'] * k; sel = active and idx == cur
         h3('row_selected' if sel else 'row_idle', rx, ry, Lo['LIST_W'] * k)
         text('%02d' % (idx + 1), (255, 140, 0) if sel else (170, 172, 178), rx + 28 * k, ry + Lo['ROW_H'] * k / 2)
-        if sel: fix('eq%d' % (1 + ((frame >> 3) & 3)), rx + 66 * k, ry + (Lo['ROW_H'] * k - meta['eq1']['h'] * f) / 2)
+        if sel: fix('eq%d' % (1 + ((frame >> 3) & 3)), rx + 84 * k, ry + (Lo['ROW_H'] * k - meta['eq1']['h'] * f) / 2)
         text(SONGS[idx], (255, 255, 255), rx + 112 * k, ry + Lo['ROW_H'] * k / 2)
     fix(P('btn_up'), ox + Lo['COL_X'] * k, oy + Lo['UP_Y'] * k); fix(P('btn_down'), ox + Lo['COL_X'] * k, oy + Lo['DOWN_Y'] * k)
     gx, gy, gh = ox + Lo['GROOVE_X'] * k, oy + Lo['GROOVE_Y'] * k, Lo['GROOVE_H'] * k
