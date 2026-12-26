@@ -17,3 +17,7 @@ Code: `tools/climb/climb.c` (build: `python3 tools/climb/build.py`, clang-18 + l
 - Trigger: after the game's jump starts the climb checks every 2nd tick for 44 ticks (until landing), tries the move direction and +-23 degrees, wall rays at 0.5 m and 1.3 m, 1.5 m long, top up to 2.9 m above the ground as long as the hands reach it (top - feet <= 2.15 m). The top must continue to the stand point (a thin railing no longer starts a climb).
 - Facing: the desired-move vector (+0x4f0/+0x4f8) is zeroed every tick of the climb, so the stick does not turn the character (emulated only; if it still turns, the facing is read from another field).
 - State: `air` appended after `hang`.
+
+## v6: running climb (no jump)
+- Trigger: on the ground, speed > 0.06 m/tick (+0x210/+0x218), stick pushing the way we move (+0x4f0/+0x4f8), wall within 0.95 m straight ahead, top 0.95-2.0 m above the ground with the same top/room checks as the jump climb. Only straight ahead (no angle tries), so running along a wall does not trigger it.
+- Motion: `State.quick`: path/clip rate 1.3 instead of 0.8, and no hang: after the reach (frame ~30) the clip jumps to the hang->pull bridge frame 55 and plays the pull-up and stand straight away (about 1 s from wall to standing). Uses the existing clip frames (no new bone data: the GTA pack is not in the repo); `tools/climb/test_run.py` emulates it.

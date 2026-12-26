@@ -24,7 +24,7 @@ const volatile u32 cfg_vaddr = 0;
 #define F_VAULT 119
 #define F_VAULT_END 140
 typedef struct { u32 mode, ticks, cool, vault; u64 ped; u32 guard, pg; i32 hp, pad; i32 rfd, wfd; float f, off;
-                 float kf[7], kx[7], kz[7], ky[7]; u32 nk; u32 jmp, wpn, hang, air; } State;
+                 float kf[7], kx[7], kz[7], ky[7]; u32 nk; u32 jmp, wpn, hang, air, quick; } State;
 typedef float (*ray_t)(float*, float*, void**, float, float);
 typedef u32 (*anim_t)(void*, float*, float*);
 u32 hook_anim(void* ped, float* ph, float* wt);
@@ -101,13 +101,14 @@ static void try_dir(u64 b, volatile State* s, u64 ped, float dx, float dz) {
     float gy = py + 0.5f - tg;                                    /* ground under the feet */
     float tw = ray(b, s, px, gy + 0.5f, pz, dx, 0, dz, 1.5f, n);   /* wall ahead of the chest (low, then high) */
     if (tw >= 1.5f) tw = ray(b, s, px, gy + 1.3f, pz, dx, 0, dz, 1.5f, n);
-    if (tw >= 1.5f) return;
+    if (tw >= 1.5f || (s->quick && tw > 0.95f)) return;
     if (fabs_(n[1]) > 0.5f || n[0] * dx + n[2] * dz > -0.2f) return;                         /* must be a vertical face turned towards us */
     float wx = px + dx * tw, wz = pz + dz * tw;
     float tt = ray(b, s, wx + dx * 0.25f, gy + 3.4f, wz + dz * 0.25f, 0, -1, 0, 3.6f, n); if (tt >= 3.6f) return;
     if (n[1] < 0.7f) return;                                     /* flat top */
     float top = gy + 3.4f - tt, H = top - gy;
-    if (H < 0.55f || H > 2.9f || top - py > 2.15f) return;   /* hands must reach the top from where the jump has taken us */
+    if (H < 0.55f || H > 2.9f || top - py > 2.15f) return;
+    if (s->quick && (H < 0.95f || H > 2.0f)) return;               /* running into a wall: only clearly climbable heights */   /* hands must reach the top from where the jump has taken us */
     s->nk = 0; s->off = py - gy; s->vault = 0;
     if (H < 1.2f) {                                              /* vault: find the ground behind the obstacle */
         float L = 0, ly = gy; u32 ok = 0;
@@ -139,6 +140,7 @@ static void try_start(u64 b, volatile State* s, u64 ped) {
     float l2 = dx * dx + dz * dz;
     if (l2 < 1e-6f) { dx = *(volatile float*)(ped + 0x210); dz = *(volatile float*)(ped + 0x218); l2 = dx * dx + dz * dz; if (l2 < 1e-6f) return; }
     float il = 1.0f / sqrt_(l2); dx *= il; dz *= il;
+    if (s->quick) { try_dir(b, s, ped, dx, dz); return; }
     const float C = 0.9211f, S = 0.3894f;                           /* also try +-23 degrees: a jump rarely points exactly at the wall */
     try_dir(b, s, ped, dx, dz); if (s->mode) return;
     try_dir(b, s, ped, dx * C - dz * S, dx * S + dz * C); if (s->mode) return;
@@ -166,8 +168,9 @@ void __attribute__((noinline, used)) climb_tick_c(u64 ped) {
             if (s->hang <= 15) s->jmp = 0;
             else if (s->jmp) { s->jmp = 0; s->mode = 1; s->f = (float)F_PULL - 1.0f; s->ticks = 0; s->hang = 0; }   /* Jump again: pull up */
         } else {
-            s->f += 0.8f; s->ticks++;
-            if (!s->vault && s->f >= (float)F_HANG && s->f < (float)F_PULL - 1.0f) { s->mode = 2; s->f = (float)F_HANG; s->pad = 0; s->hang = 0; s->jmp = 0; }
+            s->f += s->quick ? 1.3f : 0.8f; s->ticks++;
+            if (!s->vault && s->quick && s->f >= 30.0f && s->f < 55.0f) s->f = 55.0f;   /* running climb: no hang, straight into the pull-up */
+            else if (!s->vault && s->f >= (float)F_HANG && s->f < (float)F_PULL - 1.0f) { s->mode = 2; s->f = (float)F_HANG; s->pad = 0; s->hang = 0; s->jmp = 0; }
         }
         float pf = s->mode == 2 ? 28.0f : (s->f > fe ? fe : s->f);
         target(s, pf, &tx, &ty, &tz); ty += s->off; oy += s->off;
@@ -186,10 +189,19 @@ void __attribute__((noinline, used)) climb_tick_c(u64 ped) {
     float vy = *(volatile float*)(ped + 0x214);
     u32 wasg = s->pg; s->pg = *(volatile u32*)(ped + 0x4c0) != 0;
     if (vy > 0.08f && vy < 0.105f && wasg) s->air = 44;              /* the game's jump started (vy = 0.0978, then gravity): try for the next ~44 ticks */
-    if (!s->air) return;
-    s->air--;
-    if (s->pg && s->air < 40) { s->air = 0; return; }                /* landed again */
-    if (!(s->air & 1)) return;
+    s->quick = 0;
+    if (s->air) {
+        s->air--;
+        if (s->pg && s->air < 40) { s->air = 0; return; }            /* landed again */
+        if (!(s->air & 1)) return;
+    } else {                                                          /* running into a wall: climb without a jump */
+        if (!s->pg) return;
+        float hx = *(volatile float*)(ped + 0x210), hz = *(volatile float*)(ped + 0x218);
+        if (hx * hx + hz * hz < 0.0036f) return;                     /* walking slowly: no */
+        float dl = *(volatile float*)(ped + 0x4f0), dm = *(volatile float*)(ped + 0x4f8);
+        if (dl * dl + dm * dm < 1e-6f || dl * hx + dm * hz < 0.0f) return;   /* the stick must push towards where we move */
+        s->quick = 1;
+    }
     if (*(volatile u64*)(ped + 0x648) || *(volatile i16*)(ped + 0x600) <= 0) return;
     if (local_ped(b, s) != ped) return;
     try_start(b, s, ped);
