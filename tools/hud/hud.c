@@ -64,7 +64,7 @@ static int health(float* frac, float* fade) {
     return 1;
 }
 
-/* ---- Weapon wheel (hold the top-right weapon area): GTA V style wheel with slow motion ----
+/* ---- Weapon wheel (hold the top-right weapon area): GTA V style wheel (NO slow motion: writing the world step multiplier 0x5e1854 also scaled the renderer's time-based effects, washed-out shading and flashes in game) ----
  * Sprites (layers with show == 7, assets/hud/wheel_*.png): the top-right quarter of the ring (drawn 4 times, mirrored) and 3 selected-slot wedges (slots 0, 1, 2, mirrored for the rest); the atlas has no room for a full ring.
  * Icons are the stock weapon-list glyphs, names the stock phrase ids (both decoded from 0x20e330..0x20e798, the stock weapon list).
  * Game data (lib-relative): equip 0x27e54c(ped, weapon id), ammo 0x267ba8(ped, id) (0 = not owned), held weapon i32 at ped+0x604, stock weapon order table 0x6deb8,
@@ -80,7 +80,6 @@ static int health(float* frac, float* fade) {
 #define F_SY 0x5e2c3c
 #define F_CX 0x5e2b4c
 #define F_CY 0x5e2b9c
-#define TSCALE 0x5e1854ul
 #define EQUIP_FN 0x27e54cul
 #define AMMO_FN 0x267ba8ul
 #define STR_FN 0x2ffd64ul
@@ -92,7 +91,6 @@ static int health(float* frac, float* fade) {
 #define CLICK_FN 0x1caa50ul
 #define WH 0x537e5c0ul          /* unused zero-initialised words in the patch_menu .bss page, after the Helmet state (0x537e558) */
 #define HOLD_WHEEL_US 350000ul  /* hold time on the weapon area before the wheel opens */
-#define SLOW 0.25f              /* world step multiplier while the wheel is open */
 typedef struct { u64 t0; u64 ped; int open, fing, sel, rfd, wfd, n; int ids[8]; int ammo[8]; } Wheel;   /* 104 bytes at WH */
 typedef struct { u64 b; Glyph* g; float ou, ov, ku, kv; u32 a; } Env;
 typedef int (*i2_t)(u64, int);
@@ -127,7 +125,7 @@ static u64 wped(Wheel* w) {
     return (u64)p;
 }
 static void wclose(Wheel* w, u64 b, int id) {
-    *(volatile float*)(b + TSCALE) = 1.0f; w->open = 0; w->fing = -1; w->t0 = 0;
+    w->open = 0; w->fing = -1; w->t0 = 0;
     if (id < 0) return;
     u64 p = wped(w); int held = -1;
     if (p && p == w->ped && wread(w, (const void*)(p + 0x604), &held, 4) && held != id) {
@@ -155,23 +153,6 @@ static void wheel(Env* e) {
     { const Layer* l = (const Layer*)(b + cfg_table); for (u32 i = 0; i < cfg_count; i++, l++) if (l->show == 7) { if (!ring) ring = l; else if (nw < 3) wedge[nw++] = l; } }
     int bad = !ring || nw < 3 || *(volatile u8*)(b + IN_VEHICLE) || *(volatile u8*)(b + A_PAUSE) || !(W > 200.0f && H > 200.0f);
     const volatile u8* act = (const volatile u8*)(b + F_ACT);
-    if (!w->open) {   /* diagnostic readout while a finger rests in the top-right quarter: r = reason (1 holding, 2 no ped, 3 < 2 weapons, 4 vehicle/pause/art, 5 outside the zone), x/y = start % of the screen, t = ms held, n = weapons, W = width */
-        for (int i = 0; i < 20; i++) {
-            if (!act[i]) continue;
-            int sx = *(volatile int*)(b + F_SX + 4 * i), sy = *(volatile int*)(b + F_SY + 4 * i);
-            if (!((float)sx >= W * 0.5f && (float)sy <= H * 0.4f && W > 200.0f && H > 200.0f)) continue;
-            char buf[64]; int k = 0; u64 tn = now_us(); int ms = w->t0 ? (int)((tn - w->t0) / 1000) : 0;
-            buf[k++] = 'r'; k += itoa_(buf + k, w->sel < 0 ? 0 : w->sel);
-            buf[k++] = ' '; buf[k++] = 'x'; k += itoa_(buf + k, (int)((float)sx * 100.0f / W));
-            buf[k++] = ' '; buf[k++] = 'y'; k += itoa_(buf + k, (int)((float)sy * 100.0f / H));
-            buf[k++] = ' '; buf[k++] = 't'; k += itoa_(buf + k, ms);
-            buf[k++] = ' '; buf[k++] = 'n'; k += itoa_(buf + k, w->n);
-            buf[k++] = ' '; buf[k++] = 'W'; k += itoa_(buf + k, (int)W);
-            buf[k] = 0;
-            ((text_t)(b + TEXT_FN))(0, buf, 0xff44ddffu, 0, W * 0.40f, H * 0.34f);
-            break;
-        }
-    }
     if (bad) { if (w->open) wclose(w, b, -1); w->t0 = 0; w->sel = 4; return; }
     float cx = W * 0.5f, cy = H * 0.5f, D = H * 0.66f, R = D * 0.5f;
     if (!w->open) {
@@ -198,7 +179,6 @@ static void wheel(Env* e) {
     }
     int f = w->fing;
     if (f < 0 || f > 19 || !act[f]) { int s = w->sel; int id = (s >= 0 && s < w->n) ? WTAB[w->ids[s]] : -1; wclose(w, b, id); *(volatile int*)(b + A_TX) = -1; return; }
-    *(volatile float*)(b + TSCALE) = SLOW;
     float dx = (float)*(volatile int*)(b + F_CX + 4 * f) - cx, dy = (float)*(volatile int*)(b + F_CY + 4 * f) - cy;
     float ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy; int sel = -1;
     if (dx * dx + dy * dy > R * R * 0.04f) {   /* octant of the finger around the centre; slot 0 is at the top, clockwise */

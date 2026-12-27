@@ -2,7 +2,7 @@
 """Unicorn test of the weapon wheel in tools/hud/hud.c on the real patched lib (after the whole patch chain).
 usage: [P3_VCODE=25] test_wheel.py <patched split_config.arm64_v8a.apk>      (P3_VCODE=25 for a v3.0.6 lib, addresses come from tools/port/map306.json)
 Game functions are python stubs (hooked at their entry): the previous hook, the glyph / text draws, glyph size, text width, phrase lookup, ammo, equip, click.
-Checks: nothing happens without a hold; a hold of 350 ms in the top-right weapon area opens the wheel (slow motion 0.25, owned weapons from the ammo getter);
+Checks: nothing happens without a hold; a hold of 350 ms in the top-right weapon area opens the wheel (no slow motion, owned weapons from the ammo getter);
 dragging selects the slot (octants around the screen centre, slot 0 on top, clockwise); releasing equips that weapon with the game's equip call, restores the speed
 and eats the tap; the wheel never opens in a vehicle or while paused, and closes (no equip, speed restored) when one of those becomes true."""
 import io, json, os, struct, sys, zipfile
@@ -91,12 +91,12 @@ def finger(i, down, sx=0, sy=0, cx=0, cy=0):
 state = lambda off: ri(WH + off)
 OPEN, FING, SEL, N = 0x10, 0x14, 0x18, 0x20      # Wheel { u64 t0; u64 ped; int open, fing, sel, rfd, wfd, n; ... }
 # 1. nothing without a finger
-call(); assert state(OPEN) == 0 and rf(TS) == 1.0
+call(); assert state(OPEN) == 0
 # 2. a finger in the weapon area: not yet open before the hold time, open after 350 ms
 finger(0, 1, 1800, 100, 1800, 100); now[0] = 1000000; call(); assert state(OPEN) == 0
 now[0] = 1200000; call(); assert state(OPEN) == 0
 now[0] = 1400000; call(); assert state(OPEN) == 1 and state(FING) == 0 and state(N) == 5, (state(OPEN), state(N))
-assert abs(rf(TS) - 0.25) < 1e-6
+assert abs(rf(TS) - 1.0) < 1e-6   # the game's world step multiplier is never written (slow motion removed)
 # 3. drag to the right of the screen centre -> slot 2 (the third owned weapon), draws: 4 ring quarters + 1 wedge, 5 icons, name + ammo texts
 calls['draw'] = calls['sc'] = 0; calls['text'].clear()
 finger(0, 1, 1800, 100, 1300, 500); call(); assert state(SEL) == 2, state(SEL)
@@ -110,7 +110,7 @@ finger(0, 1, 1800, 100, 1000, 500); call(); assert state(SEL) == -1
 finger(0, 1, 1800, 100, 1300, 500); call(); wi(TX, 1234)
 finger(0, 0); call()
 assert calls['equip'] == [(ped, 5)], calls['equip']
-assert state(OPEN) == 0 and rf(TS) == 1.0 and ri(TX) == -1
+assert state(OPEN) == 0 and ri(TX) == -1
 # 5. same weapon again: no second equip call
 mu.mem_write(ped + 0x604, struct.pack('<i', 5)); now[0] = 3000000
 finger(0, 1, 1800, 100, 1800, 100); call(); now[0] = 3400000; call(); assert state(OPEN) == 1
@@ -119,9 +119,9 @@ finger(0, 1, 1800, 100, 1300, 500); call(); finger(0, 0); call(); assert calls['
 now[0] = 5000000; mu.mem_write(BASE + INVEH, b'\x01'); finger(0, 1, 1800, 100, 1800, 100); call(); now[0] = 5500000; call(); assert state(OPEN) == 0
 mu.mem_write(BASE + INVEH, b'\0'); now[0] = 6000000; call(); now[0] = 6400000; call(); assert state(OPEN) == 1
 finger(0, 1, 1800, 100, 1300, 500); call(); mu.mem_write(BASE + PAUSE, b'\x01'); call()
-assert state(OPEN) == 0 and rf(TS) == 1.0 and calls['equip'] == [(ped, 5)]
+assert state(OPEN) == 0 and calls['equip'] == [(ped, 5)]
 # 7. a finger that starts outside the weapon area, or moves a lot before the hold ends, never opens it
 mu.mem_write(BASE + PAUSE, b'\0'); finger(0, 0); call(); now[0] = 7000000
 finger(1, 1, 900, 500, 900, 500); call(); now[0] = 7600000; call(); assert state(OPEN) == 0
 finger(1, 0); now[0] = 8000000; finger(2, 1, 1800, 100, 1800, 100); call(); now[0] = 8400000; finger(2, 1, 1800, 100, 1500, 300); call(); assert state(OPEN) == 0
-print('ok: weapon wheel (%s): hold opens (slow 0.25), octant selection, equip on release, closes in vehicle / pause' % ('3.0.6' if V306 else '3.0.5'))
+print('ok: weapon wheel (%s): hold opens (no slow motion), octant selection, equip on release, closes in vehicle / pause' % ('3.0.6' if V306 else '3.0.5'))
