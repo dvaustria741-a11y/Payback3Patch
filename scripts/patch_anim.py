@@ -73,7 +73,8 @@ def main(apk):
         mod_raw = pack(male_raw, mod)
         print('patch_anim: custom jump (clip 29) applied')
     if RUNJUMP and not JUMP:
-        run = open(os.path.join(HERE, '..', 'assets', 'jump_run.bin'), 'rb').read()
+        CLIMB = os.environ.get('P3_CLIMB', '1') != '0' and RUN_CLIP == 35   # slot 35 = 9 moving-jump frames + parkour/climb frames (tools/anim/make_climb.py, scripts/patch_climb.py)
+        run = open(os.path.join(HERE, '..', 'assets', 'climb.bin' if CLIMB else 'jump_run.bin'), 'rb').read()
         assert RUN_CLIP not in range(56, 59) and RUN_CLIP != 29 and not 10 <= RUN_CLIP <= 28, 'slot %d is used by weapon/jump logic' % RUN_CLIP
         o, sz, f, r = cm[RUN_CLIP]
         nf = struct.unpack('<H', run[:2])[0]
@@ -82,7 +83,7 @@ def main(apk):
         cm = clips(mod)
         if RUN_CLIP not in CUSTOM: CUSTOM.append(RUN_CLIP)
         mod_raw = pack(male_raw, mod)
-        print('patch_anim: moving-jump clip written to slot %d' % RUN_CLIP)
+        print('patch_anim: moving-jump clip %swritten to slot %d' % ('(+ climb frames) ' if CLIMB else '', RUN_CLIP))
     if KNIFE:
         blob = open(os.path.join(HERE, '..', 'assets', 'knife.bin'), 'rb').read()
         n, p = blob[0], 1

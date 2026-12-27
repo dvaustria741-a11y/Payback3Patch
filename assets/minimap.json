@@ -1,13 +1,10 @@
 {
  "sym": {
   "hook_rad": 172,
-  "hook_pt_a": 196,
-  "cfg_vaddr": 700,
-  "hook_pt_b": 404,
-  "entry_hook": 620,
   "hook_fan": 0,
-  "hook_n": 672
+  "cfg_vaddr": 224,
+  "hook_n": 196
  },
- "size": 704,
- "sha1": "9cd57a05c5fe877b06332e7d6a3305d54aedf188"
+ "size": 240,
+ "sha1": "5c22667397ba86a44e8a91dfd8dab159055da453"
 }
