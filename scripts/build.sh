@@ -39,6 +39,24 @@ py() { if [ "$SKIP_LIB_PATCHES" = "1" ]; then echo "skip $(basename "$1") (v3.0.
 
 cp "$WORK"/in/*.apk "$WORK/stage/"
 
+# Crash log (tools/p3log/P3Log.java): compiled with javac + d8 from the runner's Android SDK and injected as an extra classes<N>.dex, hooked in at the start of
+# Application.attachBaseContext. Writes Download/Payback3_log_<time>.txt (+ Payback3_trace_*.bin for native crash / ANR traces) on the phone. P3_LOG=0 disables.
+# A failure here only skips the logger, it never fails the build.
+LOG_DEX=""
+if [ "${P3_LOG:-1}" != "0" ] && [ "${P3_SMALI:-1}" != "0" ]; then
+  SDK_DIR="$(cd "$(dirname "$APKSIGNER")/../.." && pwd)"
+  AJAR="$(ls -d "$SDK_DIR"/platforms/android-*/android.jar 2>/dev/null | sort -V | tail -1 || true)"
+  D8BIN="$(dirname "$APKSIGNER")/d8"
+  if [ -n "$AJAR" ] && [ -x "$D8BIN" ] && command -v javac >/dev/null; then
+    rm -rf "$WORK/p3log" && mkdir -p "$WORK/p3log/cls" "$WORK/p3log/dex"
+    if javac --release 8 -Xlint:-options -cp "$AJAR" -d "$WORK/p3log/cls" "$ROOT/tools/p3log/net/apex_designs/pb3/P3Log.java" \
+       && "$D8BIN" --release --min-api 24 --lib "$AJAR" --output "$WORK/p3log/dex" $(find "$WORK/p3log/cls" -name '*.class'); then
+      LOG_DEX="$WORK/p3log/dex/classes.dex"; echo "p3log: compiled ($(stat -c %s "$LOG_DEX") bytes)"
+    else echo "::warning::p3log: compile/d8 failed, building without the crash logger"; fi
+  else echo "::warning::p3log: android.jar ($AJAR), d8 ($D8BIN) or javac missing, building without the crash logger"; fi
+fi
+LOG_HOOKED=0
+
 shopt -s nullglob
 patch_files=("$ROOT"/patches/*.patch)
 [ "${P3_SMALI:-1}" = "0" ] && patch_files=()   # crash hunting: no apktool round trip, no license patch (re-sign only)
@@ -50,7 +68,25 @@ else
     echo "applying $(basename "$p")"
     (cd "$WORK/decoded" && patch -p1 --no-backup-if-mismatch < "$p")
   done
+  if [ -n "$LOG_DEX" ]; then
+    APPSMALI="$(find "$WORK/decoded" -path '*/smali*/com/pairip/application/Application.smali' | head -1)"
+    HOOKLINE='invoke-static {p1}, Lcom/pairip/licensecheck/LicenseClient;->checkLicense(Landroid/content/Context;)V'
+    if [ -n "$APPSMALI" ] && grep -qF "$HOOKLINE" "$APPSMALI"; then
+      sed -i "0,/$(printf '%s' "$HOOKLINE" | sed 's/[][\\.*^$/]/\\&/g')/s//invoke-static {p1}, Lnet\/apex_designs\/pb3\/P3Log;->start(Landroid\/content\/Context;)V\n\n    &/" "$APPSMALI"
+      grep -n "P3Log" "$APPSMALI" && LOG_HOOKED=1
+    else echo "::warning::p3log: Application.attachBaseContext hook site not found, building without the crash logger"; fi
+  fi
   java -jar "$APKTOOL_JAR" b -o "$WORK/stage/base.apk" "$WORK/decoded"
+  if [ "$LOG_HOOKED" = "1" ]; then
+    python3 - "$WORK/stage/base.apk" "$LOG_DEX" <<'PYEOF'
+import re, sys, zipfile
+apk, dex = sys.argv[1:3]
+with zipfile.ZipFile(apk, "a") as z:
+    n = len([x for x in z.namelist() if re.fullmatch(r"classes\d*\.dex", x)]) + 1
+    z.write(dex, f"classes{n}.dex", compress_type=zipfile.ZIP_STORED)
+    print(f"p3log: added classes{n}.dex")
+PYEOF
+  fi
 fi
 
 # Shader patch (sharper final image). Edits Shaders.pack inside base.apk; apksigner re-signs below.

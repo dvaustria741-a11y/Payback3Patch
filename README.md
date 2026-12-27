@@ -185,3 +185,8 @@ Verified: patch chain applies on the v3.0.5 set, `python3 tools/helmet_shop/test
 - Chains onto the two sites `patch_radio_ui.py` already redirects (`0x215230` vehicle HUD, `0x329ea4` frame loop): the existing `bl` target is read at patch time. State at patch_menu zero page + `0x700`.
 - No put-on animation, no helmet model, no shop item yet. Rebuild the blob: `python3 tools/helmet/build.py` (needs `ziglang pyelftools`). Emulation test on the patched lib: `python3 tools/helmet/test_helmet.py <patched split_config.arm64_v8a.apk>`. **Not tested on a device.**
 
+
+
+## Crash log (no root needed)
+
+`tools/p3log/net/apex_designs/pb3/P3Log.java` is compiled by `scripts/build.sh` (javac + d8 from the runner's SDK), added as an extra `classes<N>.dex` and called first thing in `Application.attachBaseContext`. On every launch it writes `Download/Payback3_log_<time>.txt`: device, app version and **signing certificate SHA-256**, installer, how the previous runs ended (`ApplicationExitInfo`: Java crash, native crash, ANR, killed...), the app's own logcat (Android only shows an app its own lines; the buffer still holds the end of the previous run), Java thread dumps when the UI thread does not answer for 5 s, and uncaught Java exceptions. A native-crash or ANR trace of the previous run is saved as `Download/Payback3_trace_<time>_<reason>_<n>.bin`. The newest 6 files of each kind are kept. Needs Android 10+ (MediaStore Downloads), no permission. `P3_LOG=0` (workflow `disable` = `LOG`) removes it; if compiling or hooking fails the build continues without it. Not yet tested on a device.
