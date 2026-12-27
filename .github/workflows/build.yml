@@ -14,6 +14,13 @@ on:
         description: INDIRECT FULL (experimental) - path tracing / indirect light at scene resolution (much less blur with Path Tracing On, big FPS cost)
         type: boolean
         default: false
+      minimap_tilt:
+        description: Minimap perspective tilt (GTA 6 look). OFF by default while the main-menu crash is being hunted
+        type: boolean
+        default: false
+      disable:
+        description: "Crash hunting: comma list of patches to switch off, e.g. MINIMAP_TILT,HELMET (names = the P3_ variables in scripts/build.sh: MINIMAP_TILT, MINIMAP, HELMET, HELMET_SHOP, ANIM, RADIO_UI, RADIO, HUD_IMAGES, KNIFE, RUNJUMP, CAMERA_BTN, FPS, LICM)"
+        default: ''
       merge_single_apk:
         description: Also merge the signed splits into one APK (optional, untested)
         type: boolean
@@ -94,7 +101,11 @@ jobs:
           KEY_PASS: ${{ secrets.KEY_PASSWORD }}
           P3_NATIVE_RES: ${{ github.event.inputs.native_res == 'true' && '1' || '0' }}
           P3_INDIRECT_FULL: ${{ github.event.inputs.indirect_full == 'true' && '1' || '0' }}
-        run: scripts/build.sh input/*.apks
+          P3_MINIMAP_TILT: ${{ github.event.inputs.minimap_tilt == 'true' && '1' || '0' }}
+          P3_DISABLE: ${{ github.event.inputs.disable }}
+        run: |
+          for n in ${P3_DISABLE//,/ }; do echo "disabled: P3_$n=0"; export "P3_$n=0"; done
+          scripts/build.sh input/*.apks
 
       - name: Merge into a single APK (optional)
         if: ${{ github.event.inputs.merge_single_apk == 'true' }}
