@@ -41,6 +41,7 @@ cp "$WORK"/in/*.apk "$WORK/stage/"
 
 shopt -s nullglob
 patch_files=("$ROOT"/patches/*.patch)
+[ "${P3_SMALI:-1}" = "0" ] && patch_files=()   # crash hunting: no apktool round trip, no license patch (re-sign only)
 if [ "${#patch_files[@]}" -eq 0 ]; then
   echo "no patches/*.patch found: repackage and re-sign only"
 else

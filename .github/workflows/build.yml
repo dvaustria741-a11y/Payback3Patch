@@ -21,6 +21,9 @@ on:
       disable:
         description: "Crash hunting: comma list of patches to switch off, e.g. MINIMAP_TILT,HELMET (names = the P3_ variables in scripts/build.sh: MINIMAP_TILT, MINIMAP, HELMET, HELMET_SHOP, ANIM, RADIO_UI, RADIO, HUD_IMAGES, KNIFE, RUNJUMP, CAMERA_BTN, FPS, LICM)"
         default: ''
+      out_tag:
+        description: "Crash hunting: release that receives the signed .apks (default latest-build). Use a different tag per variant so builds do not overwrite each other"
+        default: latest-build
       merge_single_apk:
         description: Also merge the signed splits into one APK (optional, untested)
         type: boolean
@@ -29,7 +32,7 @@ on:
     branches: [main]
 
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-${{ github.ref }}-${{ github.event.inputs.out_tag }}
   cancel-in-progress: true
 
 permissions:
@@ -138,7 +141,8 @@ jobs:
 
       - name: Publish the signed .apks as a plain download
         run: |
-          # Release "latest-build" always holds the newest signed .apks (no zip wrapper). It is NOT a base APK: never use it as release_tag.
-          gh release view latest-build >/dev/null 2>&1 || gh release create latest-build --prerelease --title "Latest build" --notes "placeholder"
-          gh release upload latest-build out/*.apks --clobber
-          gh release edit latest-build --notes "Signed .apks of main at ${GITHUB_SHA::7}, built $(date -u +%Y-%m-%d\ %H:%M) UTC. Replaced on every build. This is the patched game, not a base APK."
+          # Release "latest-build" (or the out_tag input) holds the newest signed .apks (no zip wrapper). It is NOT a base APK: never use it as release_tag.
+          TAG="${{ github.event.inputs.out_tag || 'latest-build' }}"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --title "$TAG" --notes "placeholder"
+          gh release upload "$TAG" out/*.apks --clobber
+          gh release edit "$TAG" --notes "Signed .apks of main at ${GITHUB_SHA::7}, built $(date -u +%Y-%m-%d\ %H:%M) UTC, disabled: '${{ github.event.inputs.disable }}'. Replaced on every build with this tag. This is the patched game, not a base APK."
