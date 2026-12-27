@@ -116,15 +116,14 @@ static int wread(Wheel* w, const void* src, void* dst, long n) {
     if (sys(64, w->wfd - 1, (long)src, n, 0) != n) return 0;
     return sys(63, w->rfd - 1, (long)dst, n, 0) == n;
 }
-/* local ped: player entry id +0xc0 (0xffff = none) -> object pointer table; accepted only when the object's type byte (+0x18 -> +0x41) is 1 (a ped) */
+/* local ped: same lookup as health() (player entry id at +0xc2, +0xc0 when that is 0xffff) -> object pointer table; fault-safe read, pointer sanity checks only */
 static u64 wped(Wheel* w) {
-    u64 b = base(); long slot = *(volatile int*)(b + SLOT), p = 0, ti = 0; u8 k = 0;
+    u64 b = base(); long slot = *(volatile int*)(b + SLOT), p = 0;
     if (slot < 0 || slot > 15) return 0;
-    u32 id = *(const volatile u16*)(b + PEDTAB + slot * 256 + 0xc0);
+    const u8* e = (const u8*)(b + PEDTAB + slot * 256);
+    u32 id = *(const u16*)(e + 0xc2); if (id == 0xffff) id = *(const u16*)(e + 0xc0);
     if (id & 0x8000) return 0;
     if (!wread(w, (const void*)(b + PEDS + (u64)id * 8), &p, 8) || p < 0x10000 || (p & 7) || (p >> 47)) return 0;
-    if (!wread(w, (const void*)(p + 0x18), &ti, 8) || ti < 0x10000 || (ti & 7) || (ti >> 47)) return 0;
-    if (!wread(w, (const void*)(ti + 0x41), &k, 1) || k != 1) return 0;
     return (u64)p;
 }
 static void wclose(Wheel* w, u64 b, int id) {

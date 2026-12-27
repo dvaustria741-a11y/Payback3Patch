@@ -31,7 +31,7 @@ __asm__(".text\n.global hook_rad\nhook_rad:\n"
  * The roads / lines are screen points computed in the point loop of 0x455878 (called from the map draw 0x454fd0). Every point P = (x, y) is
  * moved by a plane perspective around the minimap centre C = (cx, cy) = [x22], [x22+4] (x22 = the draw struct, live in that loop):
  *     d = P - C;  f = TILT_K / (TILT_A + 1 - (TILT_A / (0.8 R)) * d.y);  P' = C + f * d      (screen y grows down: far = top = smaller f)
- * with TILT_A = 0.5, TILT_K = 1 + 2 * TILT_A = 2.0, so the top edge of the window (d.y = -0.8 R) has scale 1.0 (no gap at the top), the bottom is
+ * with TILT_A = 1.0 (was 0.5: too weak to notice), TILT_K = 1 + 2 * TILT_A = 3.0, so the top edge of the window (d.y = -0.8 R) has scale 1.0 (no gap at the top), the bottom is
  * zoomed up (see test_minimap.py, it prints the table). The centre (player arrow) does not move.
  * R = the minimap radius (s2 of 0x454fd0), saved by entry_hook together with the caller's return address (MM); the warp only runs when the caller is
  * inside the HUD function 0x1fe300..0x205800, so any other user of 0x454fd0 is untouched.
@@ -49,10 +49,10 @@ __asm__(".text\n"
 "  .if \\mode == 1\n  ldr d2, [sp, #0xf8]\n  .endif\n"                                  /* clipped path: point at [sp_orig + 0x58] */
 "  ldp s17, s18, [x22]\n"                                                                /* centre */
 "  fsub s19, s2, s17\n  mov s20, v2.s[1]\n  fsub s20, s20, s18\n"                       /* dx, dy */
-"  fmov s21, #0.62500000\n  fdiv s21, s21, s16\n  fmul s21, s21, s20\n"                /* 0.5 / (0.8 R) * dy */
-"  fmov s22, #1.50000000\n  fsub s22, s22, s21\n"                                         /* 1.5 - that */
+"  fmov s21, #1.25000000\n  fdiv s21, s21, s16\n  fmul s21, s21, s20\n"                /* A / (0.8 R) * dy = 1.25 / R * dy */
+"  fmov s22, #2.00000000\n  fsub s22, s22, s21\n"                                         /* (A + 1) - that */
 "  fmov s21, #0.50000000\n  fmax s22, s22, s21\n"                                       /* never below 0.5 */
-"  fmov s21, #2.00000000\n  fdiv s22, s21, s22\n"                                       /* f = 2.0 / den */
+"  fmov s21, #3.00000000\n  fdiv s22, s21, s22\n"                                       /* f = K / den, K = 3.0 */
 "  fmul s19, s19, s22\n  fmul s20, s20, s22\n  fadd s19, s19, s17\n  fadd s20, s20, s18\n"
 "  mov v2.s[0], v19.s[0]\n  mov v2.s[1], v20.s[0]\n"
 "  .if \\mode == 1\n  str d2, [sp, #0xf8]\n  .endif\n"

@@ -10,7 +10,7 @@ from unicorn.arm64_const import *
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_minimap as T
 MM = 0x537ecc0
-A, K = 0.5, 2.0
+A, K = 1.0, 3.0
 
 
 def target(d, site):
