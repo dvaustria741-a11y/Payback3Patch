@@ -10,7 +10,7 @@ from unicorn.arm64_const import *
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_minimap as T
 MM = 0x537ecc0
-A, K = 0.3, 1.6
+A, K = 0.5, 2.0
 
 
 def target(d, site):
@@ -20,7 +20,7 @@ def target(d, site):
 
 def warp(x, y, cx, cy, R):
     dx, dy = x - cx, y - cy
-    f = K / max(1 + A - A / (0.8 * R) * dy, 0.375)
+    f = K / max(1 + A - A / (0.8 * R) * dy, 0.5)
     return cx + dx * f, cy + dy * f
 
 
