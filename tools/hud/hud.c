@@ -155,8 +155,25 @@ static void wheel(Env* e) {
     const Layer* ring = 0; const Layer* wedge[3]; u32 nw = 0;
     { const Layer* l = (const Layer*)(b + cfg_table); for (u32 i = 0; i < cfg_count; i++, l++) if (l->show == 7) { if (!ring) ring = l; else if (nw < 3) wedge[nw++] = l; } }
     int bad = !ring || nw < 3 || *(volatile u8*)(b + IN_VEHICLE) || *(volatile u8*)(b + A_PAUSE) || !(W > 200.0f && H > 200.0f);
-    if (bad) { if (w->open) wclose(w, b, -1); w->t0 = 0; return; }
     const volatile u8* act = (const volatile u8*)(b + F_ACT);
+    if (!w->open) {   /* diagnostic readout while a finger rests in the top-right quarter: r = reason (1 holding, 2 no ped, 3 < 2 weapons, 4 vehicle/pause/art, 5 outside the zone), x/y = start % of the screen, t = ms held, n = weapons, W = width */
+        for (int i = 0; i < 20; i++) {
+            if (!act[i]) continue;
+            int sx = *(volatile int*)(b + F_SX + 4 * i), sy = *(volatile int*)(b + F_SY + 4 * i);
+            if (!((float)sx >= W * 0.5f && (float)sy <= H * 0.4f && W > 200.0f && H > 200.0f)) continue;
+            char buf[64]; int k = 0; u64 tn = now_us(); int ms = w->t0 ? (int)((tn - w->t0) / 1000) : 0;
+            buf[k++] = 'r'; k += itoa_(buf + k, w->sel < 0 ? 0 : w->sel);
+            buf[k++] = ' '; buf[k++] = 'x'; k += itoa_(buf + k, (int)((float)sx * 100.0f / W));
+            buf[k++] = ' '; buf[k++] = 'y'; k += itoa_(buf + k, (int)((float)sy * 100.0f / H));
+            buf[k++] = ' '; buf[k++] = 't'; k += itoa_(buf + k, ms);
+            buf[k++] = ' '; buf[k++] = 'n'; k += itoa_(buf + k, w->n);
+            buf[k++] = ' '; buf[k++] = 'W'; k += itoa_(buf + k, (int)W);
+            buf[k] = 0;
+            ((text_t)(b + TEXT_FN))(0, buf, 0xff44ddffu, 0, W * 0.40f, H * 0.34f);
+            break;
+        }
+    }
+    if (bad) { if (w->open) wclose(w, b, -1); w->t0 = 0; w->sel = 4; return; }
     float cx = W * 0.5f, cy = H * 0.5f, D = H * 0.66f, R = D * 0.5f;
     if (!w->open) {
         int f = -1;
@@ -165,19 +182,19 @@ static void wheel(Env* e) {
             int sx = *(volatile int*)(b + F_SX + 4 * i), sy = *(volatile int*)(b + F_SY + 4 * i);
             int px = *(volatile int*)(b + F_CX + 4 * i), py = *(volatile int*)(b + F_CY + 4 * i);
             float dx = (float)(px - sx), dy = (float)(py - sy);
-            if ((float)sx >= W * 0.86f && (float)sy <= H * 0.22f && dx * dx + dy * dy < 3600.0f) { f = i; break; }
+            if ((float)sx >= W * 0.75f && (float)sy <= H * 0.28f && dx * dx + dy * dy < 3600.0f) { f = i; break; }
         }
-        if (f < 0) { w->t0 = 0; return; }
-        u64 t = now_us();
+        if (f < 0) { w->t0 = 0; w->sel = 5; return; }
+        u64 t = now_us(); w->sel = 1;
         if (!w->t0) { w->t0 = t; return; }
         if (t - w->t0 < HOLD_WHEEL_US) return;
-        u64 p = wped(w); if (!p) return;
+        u64 p = wped(w); if (!p) { w->sel = 2; return; }
         int n = 0;
         for (int i = 0; i < 12 && n < 8; i++) {
             int am = ((i2_t)(b + AMMO_FN))(p, WTAB[i]);
             if (am != 0) { w->ids[n] = i; w->ammo[n] = am; n++; }   /* ids[] holds the WTAB index */
         }
-        if (n < 2) return;
+        if (n < 2) { w->n = n; w->sel = 3; return; }
         w->n = n; w->ped = p; w->open = 1; w->fing = f; w->sel = -1;
     }
     int f = w->fing;

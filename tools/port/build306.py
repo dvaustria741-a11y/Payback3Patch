@@ -34,6 +34,7 @@ def split_sub(m):
     return '%s0x%x%s%s0x%x%s' % (m.group('a'), n & 0xFFFF, m.group('mid'), m.group('b'), n >> 16, m.group('c'))
 
 
+TOOLS = [t for t in TOOLS if not sys.argv[1:] or t[0] in sys.argv[1:]]   # optional: only build the named tools (e.g. build306.py hud)
 for tool, src, out in TOOLS:
     t = tempfile.mkdtemp()
     shutil.copytree(os.path.join(ROOT, 'assets'), os.path.join(t, 'assets'))
