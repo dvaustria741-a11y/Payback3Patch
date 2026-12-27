@@ -14,9 +14,6 @@ on:
         description: INDIRECT FULL (experimental) - path tracing / indirect light at scene resolution (much less blur with Path Tracing On, big FPS cost)
         type: boolean
         default: false
-      disable:
-        description: "Crash hunting: comma list of patches to switch off, e.g. MINIMAP,HELMET (names = the P3_ variables in scripts/build.sh: MINIMAP, HELMET, HELMET_SHOP, ANIM, RADIO_UI, RADIO, HUD_IMAGES, KNIFE, RUNJUMP, CAMERA_BTN, FPS, LICM, LOG, COMPRESS_DEX)"
-        default: ''
       out_tag:
         description: "Crash hunting: release that receives the signed .apks (default latest-build). Use a different tag per variant so builds do not overwrite each other"
         default: latest-build
@@ -100,9 +97,7 @@ jobs:
           KEY_PASS: ${{ secrets.KEY_PASSWORD }}
           P3_NATIVE_RES: ${{ github.event.inputs.native_res == 'true' && '1' || '0' }}
           P3_INDIRECT_FULL: ${{ github.event.inputs.indirect_full == 'true' && '1' || '0' }}
-          P3_DISABLE: ${{ github.event.inputs.disable }}
         run: |
-          for n in ${P3_DISABLE//,/ }; do echo "disabled: P3_$n=0"; export "P3_$n=0"; done
           scripts/build.sh input/*.apks
 
       - name: Merge into a single APK (optional)
@@ -140,4 +135,4 @@ jobs:
           TAG="${{ github.event.inputs.out_tag || 'latest-build' }}"
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --title "$TAG" --notes "placeholder"
           gh release upload "$TAG" out/*.apks --clobber
-          gh release edit "$TAG" --notes "Signed .apks of main at ${GITHUB_SHA::7}, built $(date -u +%Y-%m-%d\ %H:%M) UTC, disabled: '${{ github.event.inputs.disable }}'. Replaced on every build with this tag. This is the patched game, not a base APK."
+          gh release edit "$TAG" --notes "Signed .apks of main at ${GITHUB_SHA::7}, built $(date -u +%Y-%m-%d\ %H:%M) UTC. Replaced on every build with this tag. This is the patched game, not a base APK."

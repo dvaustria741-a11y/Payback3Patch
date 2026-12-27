@@ -17,7 +17,7 @@ sys.path[:0] = [HERE, os.path.join(ROOT, 'tools', 'atlas')]
 import amct, rgba4444 as R4, patch_glyphs as G, patch_menu as M
 FREE = (0, 1690, 1187, 358)                    # empty atlas area (asserted below)
 SITES = ((A(0x201210), 'hook_a', 'cfg_prev_a'), (A(0x2011e4), 'hook_b', 'cfg_prev_b'))
-SHOW = dict(foot=1, vehicle=2, both=3, scope=4, health_fill=5, health_frame=6)   # scope: drawn in the Scope button box (see tools/hud/hud.c)
+SHOW = dict(foot=1, vehicle=2, both=3, scope=4, health_fill=5, health_frame=6, wheel=7)   # scope: drawn in the Scope button box; wheel: weapon wheel sprites (ring, then 8 selected-slot wedges; dx/dy = wedge offset in ring sprite px), drawn by tools/hud/hud.c wheel()
 
 
 def layers(path, height, rgb=None, dither=False):
@@ -58,15 +58,26 @@ def main(base, split):
     words = R4.atlas_view(raw)
     fx, fy, fw, fh = FREE
     assert not words[fy:fy + fh, fx:fx + fw].any(), 'free atlas area is not empty'
-    table, x, y, rowh = [], fx, fy, 0
+    items = []
     for e in cfg['images']:
         for lw, rgb in layers(os.path.join(ROOT, 'assets', 'hud', e['png']), int(e['height']), e.get('rgb'), bool(e.get('dither'))):
-            h, w = lw.shape
-            if x + w + 4 > fx + fw: x, y, rowh = fx, y + rowh, 0
-            assert x + w + 4 <= fx + fw and y + h + 4 <= fy + fh, 'atlas area full: use smaller images'
-            words[y + 2:y + 2 + h, x + 2:x + 2 + w] = lw
-            table.append(struct.pack('<ffHHHHII', e['dx'], e['dy'], x + 2, y + 2, w, h, rgb, SHOW[e['show']]))
-            x += w + 4; rowh = max(rowh, h + 4)
+            items.append((e, lw, rgb))
+    # rectangle packing (4 px gap): largest first, each at the first free spot scanning rows then columns; the table keeps the hud.json order (draw order)
+    used = np.zeros((fh, fw), bool); pos = {}
+    used[1752 - fy:1752 - fy + 140, :] = True      # rows of the radio panel sprites (tools/radio_ui/make_sprites.py FREE): not for the HUD images
+    for i in sorted(range(len(items)), key=lambda i: -items[i][1].shape[0] * items[i][1].shape[1]):
+        h, w = items[i][1].shape; hh, ww = h + 4, w + 4; found = None
+        for yy in range(0, fh - hh + 1, 2):
+            for xx in range(0, fw - ww + 1, 2):
+                if not used[yy:yy + hh, xx:xx + ww].any(): found = (xx, yy); break
+            if found: break
+        assert found, 'atlas area full: use smaller images'
+        used[found[1]:found[1] + hh, found[0]:found[0] + ww] = True; pos[i] = found
+    table = []
+    for i, (e, lw, rgb) in enumerate(items):
+        h, w = lw.shape; x, y = fx + pos[i][0], fy + pos[i][1]
+        words[y + 2:y + 2 + h, x + 2:x + 2 + w] = lw
+        table.append(struct.pack('<ffHHHHII', e['dx'], e['dy'], x + 2, y + 2, w, h, rgb, SHOW[e['show']]))
     raw2 = R4.to_bytes(words)
     new = amct.encode(hd, raw2); amct.verify(new, raw2)
     ent, _ = G.entries(dat); s, _e = ent[0x1a2]
