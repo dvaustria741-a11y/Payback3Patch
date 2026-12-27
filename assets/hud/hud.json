@@ -14,34 +14,6 @@
       "dx": 0.78,
       "dy": 3.23,
       "show": "health_frame"
-    },
-    {
-      "png": "wheel_quad.png",
-      "height": 150,
-      "dx": 0,
-      "dy": 0,
-      "show": "wheel"
-    },
-    {
-      "png": "wheel_w0.png",
-      "height": 98,
-      "dx": 96,
-      "dy": 0,
-      "show": "wheel"
-    },
-    {
-      "png": "wheel_w1.png",
-      "height": 116,
-      "dx": 171,
-      "dy": 13,
-      "show": "wheel"
-    },
-    {
-      "png": "wheel_w2.png",
-      "height": 109,
-      "dx": 202,
-      "dy": 96,
-      "show": "wheel"
     }
   ]
 }

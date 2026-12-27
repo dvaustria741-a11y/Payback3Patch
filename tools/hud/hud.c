@@ -63,170 +63,6 @@ static int health(float* frac, float* fade) {
     *frac = (float)h / s->max; *fade = 1.0f;   /* always visible (the hold/fade timing below is unused on purpose) */
     return 1;
 }
-
-/* ---- Weapon wheel (hold the top-right weapon area): GTA V style wheel with slow motion ----
- * Sprites (layers with show == 7, assets/hud/wheel_*.png): the top-right quarter of the ring (drawn 4 times, mirrored) and 3 selected-slot wedges (slots 0, 1, 2, mirrored for the rest); the atlas has no room for a full ring.
- * Icons are the stock weapon-list glyphs, names the stock phrase ids (both decoded from 0x20e330..0x20e798, the stock weapon list).
- * Game data (lib-relative): equip 0x27e54c(ped, weapon id), ammo 0x267ba8(ped, id) (0 = not owned), held weapon i32 at ped+0x604, stock weapon order table 0x6deb8,
- * world step multiplier f32 0x5e1854 (1.0 normal; the world step 0x3c6348 reads it, about 50 simulation sites scale by it), finger arrays (20 slots, touch handler 0x112cd8..0x113600):
- * down flag u8 0x5e2ca0, start x/y i32 0x5e2bec / 0x5e2c3c, current x/y i32 0x5e2b4c / 0x5e2b9c (the arrays the tap position TX/TY is copied from).
- * Not tested in game. */
-#define A_RW 0x2ac5db8ul
-#define A_RH 0x2ac5dbcul
-#define A_TX 0x5d6570ul
-#define A_PAUSE 0x2f54645ul
-#define F_ACT 0x5e2ca0ul
-#define F_SX 0x5e2bec
-#define F_SY 0x5e2c3c
-#define F_CX 0x5e2b4c
-#define F_CY 0x5e2b9c
-#define TSCALE 0x5e1854ul
-#define EQUIP_FN 0x27e54cul
-#define AMMO_FN 0x267ba8ul
-#define STR_FN 0x2ffd64ul
-#define TEXT_FN 0x22f308ul
-#define MEAS_FN 0x22eb58ul
-#define GLYPH_SC 0x24b4a4ul
-#define GW_FN 0x24f6b4ul
-#define GH_FN 0x24f6d8ul
-#define CLICK_FN 0x1caa50ul
-#define WH 0x537e5c0ul          /* unused zero-initialised words in the patch_menu .bss page, after the Helmet state (0x537e558) */
-#define HOLD_WHEEL_US 350000ul  /* hold time on the weapon area before the wheel opens */
-#define SLOW 0.25f              /* world step multiplier while the wheel is open */
-typedef struct { u64 t0; u64 ped; int open, fing, sel, rfd, wfd, n; int ids[8]; int ammo[8]; } Wheel;   /* 104 bytes at WH */
-typedef struct { u64 b; Glyph* g; float ou, ov, ku, kv; u32 a; } Env;
-typedef int (*i2_t)(u64, int);
-typedef void (*eq_t)(u64, int);
-typedef const char* (*str_t)(u32);
-typedef float (*meas_t)(int, const char*, int);
-typedef void (*text_t)(int, const char*, u32, int, float, float);
-typedef void (*scg_t)(u32, u32, float, float, float, float);
-typedef float (*gdim_t)(u32);
-typedef void (*click_t)(u32, u32);
-static const int WTAB[12] = {0, 0xd, 5, 2, 3, 0x69, 4, 0x68, 1, 0xe, 0x64, 0x65};     /* stock weapon list order */
-static const unsigned short WICON[12] = {0x1c1, 0x1c2, 0x1c3, 0x1c7, 0x1c9, 0x1cc, 0x1c8, 0x1cb, 0x1c6, 0x1ca, 0x1c5, 0x1c4};   /* icon glyph per WTAB entry */
-static const unsigned short WNAME[12] = {0x799, 0x790, 0x782, 0x77f, 0x780, 0xf64, 0x781, 0xf63, 0x77e, 0x791, 0x79a, 0x79b};   /* phrase id per WTAB entry */
-static const float UX[8] = {0, 0.70710678f, 1, 0.70710678f, 0, -0.70710678f, -1, -0.70710678f}, UY[8] = {-1, -0.70710678f, 0, 0.70710678f, 1, 0.70710678f, 0, -0.70710678f};
-
-static int wread(Wheel* w, const void* src, void* dst, long n) {
-    if (!w->rfd || !w->wfd) {
-        int fd[2]; if (sys(59, (long)fd, 04000, 0, 0) < 0) return 0;
-        w->rfd = fd[0] + 1; w->wfd = fd[1] + 1;
-    }
-    if (sys(64, w->wfd - 1, (long)src, n, 0) != n) return 0;
-    return sys(63, w->rfd - 1, (long)dst, n, 0) == n;
-}
-/* local ped: player entry id +0xc0 (0xffff = none) -> object pointer table; accepted only when the object's type byte (+0x18 -> +0x41) is 1 (a ped) */
-static u64 wped(Wheel* w) {
-    u64 b = base(); long slot = *(volatile int*)(b + SLOT), p = 0, ti = 0; u8 k = 0;
-    if (slot < 0 || slot > 15) return 0;
-    u32 id = *(const volatile u16*)(b + PEDTAB + slot * 256 + 0xc0);
-    if (id & 0x8000) return 0;
-    if (!wread(w, (const void*)(b + PEDS + (u64)id * 8), &p, 8) || p < 0x10000 || (p & 7) || (p >> 47)) return 0;
-    if (!wread(w, (const void*)(p + 0x18), &ti, 8) || ti < 0x10000 || (ti & 7) || (ti >> 47)) return 0;
-    if (!wread(w, (const void*)(ti + 0x41), &k, 1) || k != 1) return 0;
-    return (u64)p;
-}
-static void wclose(Wheel* w, u64 b, int id) {
-    *(volatile float*)(b + TSCALE) = 1.0f; w->open = 0; w->fing = -1; w->t0 = 0;
-    if (id < 0) return;
-    u64 p = wped(w); int held = -1;
-    if (p && p == w->ped && wread(w, (const void*)(p + 0x604), &held, 4) && held != id) {
-        ((eq_t)(b + EQUIP_FN))(p, id); ((click_t)(b + CLICK_FN))(0x20, 0xac44);
-    }
-}
-static int itoa_(char* o, int v) {
-    char t[12]; int n = 0, k = 0;
-    if (v < 0) { o[k++] = '-'; v = -v; }
-    if (v == 0) t[n++] = '0';
-    while (v > 0) { t[n++] = (char)('0' + v % 10); v /= 10; }
-    while (n > 0) o[k++] = t[--n];
-    o[k] = 0; return k;
-}
-static void blit(Env* e, const Layer* l, float x, float y, float w, float h, int fh, int fv) {   /* fh / fv: mirror (the ring is one quarter, drawn four times) */
-    Glyph* g = e->g; g->yoff = 0; g->w = w; g->h = h;
-    float ua = e->ou + (float)l->x * e->ku, ub = ua + l->w * e->ku, va = e->ov + (float)l->y * e->kv, vb = va + l->h * e->kv;
-    g->u0 = fh ? ub : ua; g->u1 = fh ? ua : ub; g->v0 = fv ? vb : va; g->v1 = fv ? va : vb;
-    ((draw_t)(e->b + DRAW))(REF, 0xffffffu | (e->a << 24), x, y);
-}
-static void wheel(Env* e) {
-    u64 b = e->b; Wheel* w = (Wheel*)(b + WH);
-    float W = *(volatile float*)(b + A_RW), H = *(volatile float*)(b + A_RH);
-    const Layer* ring = 0; const Layer* wedge[3]; u32 nw = 0;
-    { const Layer* l = (const Layer*)(b + cfg_table); for (u32 i = 0; i < cfg_count; i++, l++) if (l->show == 7) { if (!ring) ring = l; else if (nw < 3) wedge[nw++] = l; } }
-    int bad = !ring || nw < 3 || *(volatile u8*)(b + IN_VEHICLE) || *(volatile u8*)(b + A_PAUSE) || !(W > 200.0f && H > 200.0f);
-    if (bad) { if (w->open) wclose(w, b, -1); w->t0 = 0; return; }
-    const volatile u8* act = (const volatile u8*)(b + F_ACT);
-    float cx = W * 0.5f, cy = H * 0.5f, D = H * 0.66f, R = D * 0.5f;
-    if (!w->open) {
-        int f = -1;
-        for (int i = 0; i < 20; i++) {
-            if (!act[i]) continue;
-            int sx = *(volatile int*)(b + F_SX + 4 * i), sy = *(volatile int*)(b + F_SY + 4 * i);
-            int px = *(volatile int*)(b + F_CX + 4 * i), py = *(volatile int*)(b + F_CY + 4 * i);
-            float dx = (float)(px - sx), dy = (float)(py - sy);
-            if ((float)sx >= W * 0.86f && (float)sy <= H * 0.22f && dx * dx + dy * dy < 3600.0f) { f = i; break; }
-        }
-        if (f < 0) { w->t0 = 0; return; }
-        u64 t = now_us();
-        if (!w->t0) { w->t0 = t; return; }
-        if (t - w->t0 < HOLD_WHEEL_US) return;
-        u64 p = wped(w); if (!p) return;
-        int n = 0;
-        for (int i = 0; i < 12 && n < 8; i++) {
-            int am = ((i2_t)(b + AMMO_FN))(p, WTAB[i]);
-            if (am != 0) { w->ids[n] = i; w->ammo[n] = am; n++; }   /* ids[] holds the WTAB index */
-        }
-        if (n < 2) return;
-        w->n = n; w->ped = p; w->open = 1; w->fing = f; w->sel = -1;
-    }
-    int f = w->fing;
-    if (f < 0 || f > 19 || !act[f]) { int s = w->sel; int id = (s >= 0 && s < w->n) ? WTAB[w->ids[s]] : -1; wclose(w, b, id); *(volatile int*)(b + A_TX) = -1; return; }
-    *(volatile float*)(b + TSCALE) = SLOW;
-    float dx = (float)*(volatile int*)(b + F_CX + 4 * f) - cx, dy = (float)*(volatile int*)(b + F_CY + 4 * f) - cy;
-    float ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy; int sel = -1;
-    if (dx * dx + dy * dy > R * R * 0.04f) {   /* octant of the finger around the centre; slot 0 is at the top, clockwise */
-        if (ay > 2.4142f * ax) sel = dy < 0 ? 0 : 4;
-        else if (ay < 0.4142f * ax) sel = dx > 0 ? 2 : 6;
-        else sel = dx > 0 ? (dy < 0 ? 1 : 3) : (dy > 0 ? 5 : 7);
-        if (sel >= w->n) sel = -1;
-    }
-    w->sel = sel;
-    /* ring = top-right quarter sprite drawn 4 times (mirrored); wedges: 3 sprites (slot 0, 1, 2) mirrored for the other slots. Sprite space = ring sprite px (2 * quarter). */
-    float Sz = 2.0f * (float)ring->w, sc = D / Sz, qw = (float)ring->w * sc, qh = (float)ring->h * sc;
-    blit(e, ring, cx, cy - qh, qw, qh, 0, 0); blit(e, ring, cx - qw, cy - qh, qw, qh, 1, 0);
-    blit(e, ring, cx, cy, qw, qh, 0, 1); blit(e, ring, cx - qw, cy, qw, qh, 1, 1);
-    if (sel >= 0) {
-        static const unsigned char WB[8] = {0, 1, 2, 1, 0, 1, 2, 1}, WFH[8] = {0, 0, 0, 0, 0, 1, 1, 1}, WFV[8] = {0, 0, 0, 1, 1, 1, 0, 0};
-        const Layer* wl = wedge[WB[sel]]; float ww = (float)wl->w, wh = (float)wl->h;
-        float sx = WFH[sel] ? Sz - wl->dx - ww : wl->dx, sy = WFV[sel] ? Sz - wl->dy - wh : wl->dy;
-        blit(e, wl, cx - R + sx * sc, cy - R + sy * sc, ww * sc, wh * sc, WFH[sel], WFV[sel]);
-    }
-    float rm = R * 0.697f, isz = R * 0.30f;
-    for (int k = 0; k < w->n; k++) {
-        u32 gid = WICON[w->ids[k]];
-        float gw = ((gdim_t)(b + GW_FN))(gid), gh = ((gdim_t)(b + GH_FN))(gid);
-        if (!(gw > 1.0f && gh > 1.0f)) { gw = 64.0f; gh = 64.0f; }
-        float m = gw > gh ? gw : gh, k2 = isz / m, ww = gw * k2, hh = gh * k2;
-        float x = cx + UX[k] * rm - ww * 0.5f, y = cy + UY[k] * rm - hh * 0.5f;
-        ((scg_t)(b + GLYPH_SC))(gid, k == sel ? 0xffffffffu : 0xccffffffu, x, y, x + ww, y + hh);
-    }
-    /* centre: name and ammo of the selected slot (or the held weapon's slot when none is selected) */
-    int ci = sel >= 0 ? sel : -1;
-    if (ci < 0) { int held = -1; if (wread(w, (const void*)(w->ped + 0x604), &held, 4)) for (int k = 0; k < w->n; k++) if (WTAB[w->ids[k]] == held) ci = k; }
-    if (ci >= 0) {
-        const char* nm = ((str_t)(b + STR_FN))(WNAME[w->ids[ci]]);
-        if (nm) {
-            float tw = ((meas_t)(b + MEAS_FN))(0, nm, 0);
-            ((text_t)(b + TEXT_FN))(0, nm, 0xffffffffu, 0, cx - tw * 0.5f, cy - R * 0.14f);
-        }
-        if (WTAB[w->ids[ci]] != 0) {
-            char buf[16]; itoa_(buf, w->ammo[ci]);
-            float tw = ((meas_t)(b + MEAS_FN))(0, buf, 0);
-            ((text_t)(b + TEXT_FN))(0, buf, 0xff4488ddu, 0, cx - tw * 0.5f, cy + R * 0.04f);   /* stock orange, abgr */
-        }
-    }
-}
 static void images(u32 col, float px, float py) {
     u64 b = base(); Glyph* g = (Glyph*)(b + TABLE) + REF; Glyph s = *g;
     if (!(s.w > 0) || !(s.h > 0)) return;
@@ -247,7 +83,6 @@ static void images(u32 col, float px, float py) {
     const Layer* l = (const Layer*)(b + cfg_table);
     float frac = 0, fade = 0; int hp = health(&frac, &fade);
     for (u32 i = 0; i < cfg_count; i++, l++) {
-        if (l->show == 7) continue;              /* weapon wheel sprites: drawn by wheel() */
         if (l->show >= 5) {                      /* health bar: 5 = fill (cropped to the health fraction), 6 = frame; only while health changed recently */
             if (!hp || (l->show == 5 && !(frac > 0))) continue;
             float f = l->show == 5 ? frac : 1.0f;
@@ -272,7 +107,6 @@ static void images(u32 col, float px, float py) {
         g->v0 = ov + (float)l->y * kv; g->v1 = g->v0 + l->h * kv;
         ((draw_t)(b + DRAW))(REF, l->rgb | (a << 24), px + l->dx * s.w, py + l->dy * s.h);
     }
-    { Env e = { b, g, ou, ov, ku, kv, a }; wheel(&e); }
     *g = s;
 }
 void __attribute__((section(".text.first"), used)) hook_a(u32 id, u32 col, float x, float y, float z, float w) {

@@ -6,7 +6,7 @@ The stock minimap is a 64 segment triangle fan drawn by the big HUD function (0x
   0x1fed40 / 0x1fed60  `bl sincosf` (rim point of the fan, once for the next and once for this angle) -> bl hook_fan (rounded rectangle point)
   0x2025b0             `bl sincosf` that places the "N" badge (glyph 0x169) on the rim                   -> bl hook_n (fixed at the top-right corner)
   0x1feffc / 0x1ff02c  `str s1,[sp,#0x80]` (radius the map icons are clamped to)                         -> bl hook_rad (a bit smaller, icons stay inside)
-  0x455a30 / 0x4559e0 / 0x454fd0  perspective tilt of the road points (hook_pt_a / hook_pt_b / entry_hook), OFF by default, P3_MINIMAP_TILT=1 enables
+  0x455a30 / 0x4559e0 / 0x454fd0  perspective tilt of the road points (hook_pt_a / hook_pt_b / entry_hook), always applied
 P3_MINIMAP_PROBE=1 (off by default): the fan is drawn in magenta instead of grey."""
 import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__))); from p3ver import A, F, G  # v3.0.6: A() maps 3.0.5 addresses, F() picks the _306 blob
 import hashlib, json, os, struct, sys, zipfile
@@ -49,8 +49,8 @@ def patch_so(data):
     for s in FAN_SITES: put(d, s, bl_(s, at + sym['hook_fan']))
     put(d, N_SITE, bl_(N_SITE, at + sym['hook_n']))
     for s in RAD_SITES: put(d, s, bl_(s, at + sym['hook_rad']))
-    if os.environ.get('P3_MINIMAP_TILT', '0') == '1':   # perspective tilt of the roads (tools/minimap/minimap.c); OFF by default (suspected crash source), P3_MINIMAP_TILT=1 turns it on
-        put(d, TILT_A, bl_(TILT_A, at + sym['hook_pt_a'])); put(d, TILT_B, bl_(TILT_B, at + sym['hook_pt_b'])); put(d, ENTRY, b_(ENTRY, at + sym['entry_hook']))
+    # perspective tilt of the roads (tools/minimap/minimap.c), always applied
+    put(d, TILT_A, bl_(TILT_A, at + sym['hook_pt_a'])); put(d, TILT_B, bl_(TILT_B, at + sym['hook_pt_b'])); put(d, ENTRY, b_(ENTRY, at + sym['entry_hook']))
     if os.environ.get('P3_MINIMAP_PROBE', '0') == '1':  # diagnostic colours (fan magenta, lines green); off by default
         for a, v in PROBE.items(): put(d, a, v)
     return bytes(d)

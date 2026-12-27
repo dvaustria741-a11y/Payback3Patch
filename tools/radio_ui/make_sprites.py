@@ -17,7 +17,7 @@ ART = os.path.join(HERE, '..', '..', 'assets', 'radio_v3')
 S = 1.15                      # atlas px per design unit (the game scales design units by screen height / 941)
 PW, PH = 940.0, 236.0         # strip size in design units
 PTOP = 26.0                   # strip top, design units from the screen top
-FREE = (0, 1752, 1187, 140)   # x, y, w, h of the empty atlas area used for these sprites (asserted empty by the patcher); the sprites use rows 1752..1884, patch_hud_images.py keeps the rows below for the HUD images (RADIO_ROWS there)
+FREE = (0, 1752, 1187, 296)   # x, y, w, h of the empty atlas area used for these sprites (asserted empty by the patcher)
 PAD = 2
 TILE = 92.0
 
