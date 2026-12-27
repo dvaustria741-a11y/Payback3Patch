@@ -8,7 +8,7 @@ and the TAA pass then upsamples that to the screen: that is the soft / grainy lo
 is drawn at the full allocated size (4x the pixels: expect a big FPS cost). Nothing is written at run time: it is a data constant.
 
 EXPERIMENTAL: the TAA shader's jitter pattern was written for 0.5, so the result must be judged on a device.
-Site check: the initial value must be 0.5 and the three loads must still be `ldr s,[xN,#0x75c]`, otherwise nothing is changed
+Site check: the initial value must be 0.5 and the three loads must still be `ldr s,[xN,#0x56c]`, otherwise nothing is changed
 (v3.0.3 has other addresses: skipped). Env: P3_NATIVE_RES (default 0 = off, 1 = on).
 """
 import os, struct, sys, zipfile
@@ -17,9 +17,9 @@ from p3ver import V306
 
 LIB = 'lib/arm64-v8a/libpayback3.so'
 SCALE_VA = 0x5d656c
-LOAD_SITES = (0x173ad8, 0x177fa0, 0x18a79c)      # the three `ldr s?,[x?,#0x75c]`
-LOAD_OFF = 0x75c
-if V306:    # v3.0.6: same three loads, the data word moved (vamap.py: 0x5d656c -> 0x5d736c, ldr offset 0x75c -> 0x36c)
+LOAD_SITES = (0x173ad8, 0x177fa0, 0x18a79c)      # the three `ldr s?,[x?,#0x56c]` (v3.0.5; the 0x75c this script used to check was the v3.0.4 value, so it skipped on 3.0.5)
+LOAD_OFF = 0x56c
+if V306:    # v3.0.6: same three loads, the data word moved (vamap.py: 0x5d656c -> 0x5d736c, ldr offset 0x56c -> 0x36c)
     SCALE_VA = 0x5d736c
     LOAD_SITES = (0x173b9c, 0x178064, 0x18a860)
     LOAD_OFF = 0x36c
