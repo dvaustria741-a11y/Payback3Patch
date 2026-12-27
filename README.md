@@ -4,9 +4,9 @@ Builds a re-signed (and optionally patched) Payback 3 split APK set in GitHub Ac
 
 Target build: `net.apex_designs.pb3`, **versionCode 24 (v3.0.5)**. The build aborts on any other package or versionCode. For 3.0.3 / 3.0.4 use a commit from before the 3.0.5 port.
 
-## v3.0.6 base (not supported yet)
+## v3.0.6 base (`base-apk` now holds it)
 
-`Payback_3_3_0_6_HQ.apks` (3.0.6 + `assets/hq_pack.zip` + the `HqUnpack` loader called at the start of `PaybackActivity.HQPackStart()`, unsigned) belongs on the release `base-apk-3.0.6`. `libpayback3.so` changed in 3.0.6 (6145112 bytes vs 6141528 in 3.0.5), so the native patches and `SUPPORTED_VERSION_CODES` in `scripts/build.sh` still only cover 3.0.5 (versionCode 24). Keep using `base-apk` until the patch sites are re-found for 3.0.6.
+`base-apk` holds `Payback_3_3_0_6_HQ.apks` (3.0.6 + `assets/hq_pack.zip` + the `HqUnpack` loader called at the start of `PaybackActivity.HQPackStart()`, unsigned). `libpayback3.so` and `Shaders.pack` changed in 3.0.6 (lib 6145112 bytes vs 6141528), so for versionCode 25 `scripts/build.sh` runs only the smali license patch, the dex compression and the signing; every `patch_*.py` is skipped until it is ported (the build log lists each skipped script). The full patch set still needs the 3.0.5 base (versionCode 24).
 
 ## 1. Place the original .apks (once)
 
