@@ -22,6 +22,9 @@ CFGS = [
          BLOCK_FIRST=0x329168, ARR_OFF=0x400, G_PAGE=0x2593000, G_LOW=0x788),
     dict(INIT_LO=0x17a858, CHECK_FN=0x10cdac, LOOKUP=0x2ffd64, CAVE_HOOK=0x5551a4, CAVE_STR=0x5b11c4,
          BLOCK_FIRST=0x32a3a4, ARR_OFF=0x40c, G_PAGE=0x2596000, G_LOW=0x888),
+    # 3.0.6 (versionCode 25): 3.0.5 sites mapped with tools/port/vamap.py; .bss moved +0xe00 (G_LOW 0x888 -> 0x698 in the next page, read from the game's own adrp/add at init, not from the +0xe00 guess); every guard in use()/build_init/patch_blocks still has to pass
+    dict(INIT_LO=0x17a91c, CHECK_FN=0x10ce2c, LOOKUP=0x2fff9c, CAVE_HOOK=0x556024, CAVE_STR=0x5b2044,
+         BLOCK_FIRST=0x32a630, ARR_OFF=0x40c, G_PAGE=0x2597000, G_LOW=0x698),
 ]
 LABEL_ID = 0x2000
 NOP = 0xD503201F
@@ -157,7 +160,7 @@ def use(d):
             globals().update(cfg)
             globals()['INIT_HI'] = cfg['INIT_LO'] + 0x58
             return
-    raise AssertionError('unsupported libpayback3.so (not v3.0.3 / v3.0.4)')
+    raise AssertionError('unsupported libpayback3.so (not v3.0.3 / v3.0.4 / v3.0.5 / v3.0.6)')
 
 
 def patch_so(data):
