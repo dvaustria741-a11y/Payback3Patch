@@ -290,5 +290,45 @@
 "0x537e4a0": [
 "0x537f2a0",
 "own-bss+0xe00"
+],
+"0x27e54c": [
+"0x27e784",
+"code"
+],
+"0x267ba8": [
+"0x267de0",
+"code"
+],
+"0x2ffd64": [
+"0x2fff9c",
+"code"
+],
+"0x5e2ca0": [
+"0x5e3aa0",
+"xref"
+],
+"0x5e2bec": [
+"0x5e39ec",
+"xref"
+],
+"0x5e2c3c": [
+"0x5e3a3c",
+"xref"
+],
+"0x5e2b4c": [
+"0x5e394c",
+"xref"
+],
+"0x5e2b9c": [
+"0x5e399c",
+"xref"
+],
+"0x5e1854": [
+"0x5e2654",
+"data"
+],
+"0x537e5c0": [
+"0x537f3c0",
+"own-bss+0xe00"
 ]
 }
