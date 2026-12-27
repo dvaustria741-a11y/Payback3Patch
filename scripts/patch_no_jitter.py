@@ -13,10 +13,15 @@ Site check: the instruction word at 0x3a6f58 must be the expected fmadd and the 
 (v3.0.3 has other addresses: skipped). Env: P3_NO_JITTER (default 0 = off, 1 = on).
 """
 import os, struct, sys, zipfile
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from p3ver import V306
 
 LIB = 'lib/arm64-v8a/libpayback3.so'
 SITE = 0x3a6f58                  # file offset == vaddr (first LOAD segment maps offset 0 to vaddr 0)
 CHECK = {0x3a6f54: 0x1e286800, SITE: 0x1f020401}
+if V306:    # v3.0.6: same fadd/fmadd pair (vamap.py: 0x3a6f54 -> 0x3a71f0, 0x3a6f58 -> 0x3a71f4)
+    SITE = 0x3a71f4
+    CHECK = {0x3a71f0: 0x1e286800, SITE: 0x1f020401}
 NEW = 0x2f00e401                 # movi d1, #0
 
 

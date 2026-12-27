@@ -24,6 +24,7 @@ Env: P3_LICM (default 1, 0 = off), P3_CLOUD_STEP_SCALE (default 0.75; 1.0 = hois
 """
 import lzma, os, shutil, struct, subprocess, sys, tempfile, zipfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from p3ver import V306
 import patch_shaders as PS
 import patch_menu as M
 import shadow_variants as SV
@@ -285,8 +286,8 @@ def patch_so(lib, variants, shadow=None):
     if magic != M.LICM_MAGIC:
         print('patch_licm: the menu cave has no FPS BOOST code (not v3.0.4 or P3_LICM=0), skipped'); return bytes(d)
     assert slot == 0, 'table slot already filled'
-    # verify the v3.0.4 loader sites the swap code relies on
-    C = M.CFG304
+    # verify the loader sites (v3.0.5 / v3.0.6) the swap code relies on
+    C = M.CFG306 if V306 else M.CFG304      # the sites patch_menu hooked (CFG304 holds the v3.0.5 sites, see patch_menu.py)
     assert M.w(d, C['LICM']['LOADER']) == C['LICM']['LOADER_WORD0']
     for site, plt in C['LICM']['SITES']: assert M.w(d, site) == M.bl_(site, plt), 'loader call changed at %x' % site
     for c in C['SHADER_CALLS']:                        # both shader-module calls must go to the hook in the cave

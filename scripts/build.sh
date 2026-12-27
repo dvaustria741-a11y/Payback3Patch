@@ -6,7 +6,7 @@ set -euo pipefail
 
 # Provenance: read from the uploaded .apks (base.apk manifest), not assumed.
 EXPECTED_PACKAGE="net.apex_designs.pb3"
-SUPPORTED_VERSION_CODES="24 25"   # 24 = v3.0.5 (full patch set), 25 = v3.0.6 (license patch only, see SKIP_LIB_PATCHES)
+SUPPORTED_VERSION_CODES="24 25"   # 24 = v3.0.5, 25 = v3.0.6 (both with the full patch set; see PORTED_306)
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$ROOT/work"
@@ -31,11 +31,11 @@ export P3_VCODE="$vcode"   # scripts/p3ver.py: 25 = v3.0.6 (addresses / guards /
 [ "$pkg" = "$EXPECTED_PACKAGE" ] || { echo "::error::package $pkg != $EXPECTED_PACKAGE"; exit 1; }
 case " $SUPPORTED_VERSION_CODES " in *" $vcode "*) ;; *) echo "::error::versionCode $vcode not in ($SUPPORTED_VERSION_CODES) (patches target the builds in this repo's README)"; exit 1;; esac
 
-# v3.0.6 (versionCode 25): libpayback3.so and Shaders.pack changed, so every patch below that carries code offsets or shader contents only
-# knows v3.0.5. Until they are ported, 3.0.6 gets only the smali license patch (patches/*.patch), the dex compression and the signing.
+# v3.0.6 (versionCode 25): libpayback3.so and Shaders.pack changed, so every patch that carries code offsets or shader contents has a v3.0.6 table (scripts/p3ver.py, tools/port).
+# A script missing from PORTED_306 below is skipped on 3.0.6 (none are at the moment); on 3.0.5 everything runs as before.
 SKIP_LIB_PATCHES=0; [ "$vcode" = "25" ] && SKIP_LIB_PATCHES=1
 # Scripts already ported to v3.0.6 (their 3.0.6 tables pass every guard on the real 3.0.6 libpayback3.so). Add a script here when it is ported.
-PORTED_306=" patch_fps.py patch_menu.py patch_radio.py patch_camera_btn.py patch_hud_images.py patch_radio_ui.py patch_jump.py patch_knife.py patch_minimap.py patch_helmet_shop.py patch_helmet.py patch_glyphs.py patch_minimap_ring.py patch_anim.py "
+PORTED_306=" patch_fps.py patch_menu.py patch_radio.py patch_camera_btn.py patch_hud_images.py patch_radio_ui.py patch_jump.py patch_knife.py patch_minimap.py patch_helmet_shop.py patch_helmet.py patch_glyphs.py patch_minimap_ring.py patch_anim.py patch_shaders.py patch_licm.py patch_fogskip.py patch_native_res.py patch_indirect_full.py patch_no_jitter.py "
 py() { if [ "$SKIP_LIB_PATCHES" = "1" ] && [ "${PORTED_306#* $(basename "$1") }" = "$PORTED_306" ]; then echo "skip $(basename "$1") (v3.0.6 is not supported by this patch yet)"; else python3 "$@"; fi; }
 
 # patch_fps.py and patch_menu.py carry per-version site tables (v3.0.3 = 20, v3.0.4 = 22) and abort on any other lib.

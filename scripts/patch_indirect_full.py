@@ -15,9 +15,13 @@ Site check: the three words must be the exact stock `fmov #0.5` instructions, ot
 Env: P3_INDIRECT_FULL (default 0 = off, 1 = on).
 """
 import os, struct, sys, zipfile
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from p3ver import V306
 
 LIB = 'lib/arm64-v8a/libpayback3.so'
 SITES = {0x173ad0: 0x1e2c1000, 0x177f94: 0x1e2c1001, 0x18a7a0: 0x1e2c1004}     # fmov s0/s1/s4, #0.5   (file offset == vaddr)
+if V306:    # v3.0.6: the same three `fmov #0.5` words, mapped with tools/port/vamap.py
+    SITES = {0x173b94: 0x1e2c1000, 0x178058: 0x1e2c1001, 0x18a864: 0x1e2c1004}
 DELTA = 0x20000                                                                  # imm8 0x60 (0.5) -> 0x70 (1.0)
 
 

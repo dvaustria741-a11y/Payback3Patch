@@ -21,19 +21,32 @@ Env: P3_LICM=0 disables (same switch as the shader part).
 import os, struct, sys, zipfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import patch_menu as M
+from p3ver import V306
 
 LIB = M.LIB
 CAVE, SEG_ALIGN, CAVE_END_MAX = 0x5380000, 0x4000, 0x9000 + 0x400000
 PHDR_NOTE, PHDR_LOAD3 = M.PHDR_NOTE, 0x40 + 3 * 0x38
-BSS = 0x537de58                      # == CFG304['BSS_OLD_END']
 NROWS = 19
 VAL_LICM = 0x10 + 2 * NROWS * 24 + 4   # FPS BOOST row value (0 / 1), same word patch_licm / the row use
 LATCH, FORCE, TOGF = 0x3a8, 0x3ac, 0x3b0     # new words in the zero page: latched value (0 = unset, 1 = Off, 2 = On), force-run, toggle
-SITE_D, ORIG_D = 0x3c5788, 0xB9414AA8    # ldr w8,[x21,#0x148]
-SITE_E, ORIG_E = 0x3c5864, 0x3908E6DF    # strb wzr,[x22,#0x239]
-BACK_D, ORIG_BACK_D = 0x3c578c, 0x90020675   # adrp x21,#0x4491000
-BACK_E, ORIG_BACK_E = 0x3c5868, 0x90020668   # adrp x8,#0x4491000
-EPILOGUE, ORIG_EPI = 0x3c57f4, 0xF9401688    # ldr x8,[x20,#0x28]  (stack-protector check, then restores and returns)
+if not V306:    # v3.0.5 (versionCode 24); the table the script was made for
+    BSS = 0x537de58                      # == CFG304['BSS_OLD_END']
+    CFG = M.CFG304
+    SITE_D, ORIG_D = 0x3c5788, 0xB9414AA8    # ldr w8,[x21,#0x148]
+    SITE_E, ORIG_E = 0x3c5864, 0x3908E6DF    # strb wzr,[x22,#0x239]
+    BACK_D, ORIG_BACK_D = 0x3c578c, 0x90020675   # adrp x21,#0x4491000
+    BACK_E, ORIG_BACK_E = 0x3c5868, 0x90020668   # adrp x8,#0x4491000
+    EPILOGUE, ORIG_EPI = 0x3c57f4, 0xF9401688    # ldr x8,[x20,#0x28]  (stack-protector check, then restores and returns)
+else:           # v3.0.6 (versionCode 25): same function, same instructions; only the immediates / adrp pages moved (.bss +0xe00, code +0x2a4..+0x2bc here).
+    # Read from the 3.0.6 lib (llvm-objdump + tools/port/vamap.py): D ldr w8,[x21,#0xf48] (= 0x4280f48, the mapped 0x4280148), E strb wzr,[x22,#0x39] (x22 = page 0x4492000, the mapped 0x4491239),
+    # the two adrp words now point to page 0x4492000, the epilogue word is unchanged.
+    BSS = 0x537ec58                      # == CFG306['BSS_OLD_END']
+    CFG = M.CFG306
+    SITE_D, ORIG_D = 0x3c5a24, 0xB94F4AA8
+    SITE_E, ORIG_E = 0x3c5b00, 0x3900E6DF
+    BACK_D, ORIG_BACK_D = 0x3c5a28, 0xB0020675
+    BACK_E, ORIG_BACK_E = 0x3c5b04, 0xB0020668
+    EPILOGUE, ORIG_EPI = 0x3c5a90, 0xF9401688
 EQ, NE = 0, 1
 
 
@@ -77,7 +90,7 @@ def patch_so(lib):
     if magic != M.LICM_MAGIC:
         print('patch_fogskip: the menu cave has no FPS BOOST code (not v3.0.4 or P3_LICM=0), skipped'); return None
     assert slot != 0, 'run patch_licm.py first'
-    C = M.CFG304
+    C = CFG
     assert BSS == C['BSS_OLD_END']
     l3 = struct.unpack_from('<IIQQQQQQ', d, PHDR_LOAD3)
     assert l3[3] + l3[6] == BSS + M.MEMSZ_ADD, 'unexpected .bss end'
@@ -85,7 +98,7 @@ def patch_so(lib):
     cave = bytes(d[off:off + filesz])
     assert struct.pack('<I', M.ldr_w(9, 8, VAL_LICM)) in cave, 'FPS BOOST value offset 0x%x not used by the cave code' % VAL_LICM
     for site, orig in ((SITE_D, ORIG_D), (SITE_E, ORIG_E), (BACK_D, ORIG_BACK_D), (BACK_E, ORIG_BACK_E), (EPILOGUE, ORIG_EPI)):
-        assert M.w(d, site) == orig, 'unexpected instruction at 0x%x (not v3.0.4?)' % site
+        assert M.w(d, site) == orig, 'unexpected instruction at 0x%x (not the supported lib?)' % site
     pad = -filesz % 16
     base = CAVE + filesz + pad
     a = build(base)

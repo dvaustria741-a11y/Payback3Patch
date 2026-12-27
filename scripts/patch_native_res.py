@@ -12,10 +12,17 @@ Site check: the initial value must be 0.5 and the three loads must still be `ldr
 (v3.0.3 has other addresses: skipped). Env: P3_NATIVE_RES (default 0 = off, 1 = on).
 """
 import os, struct, sys, zipfile
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from p3ver import V306
 
 LIB = 'lib/arm64-v8a/libpayback3.so'
 SCALE_VA = 0x5d656c
 LOAD_SITES = (0x173ad8, 0x177fa0, 0x18a79c)      # the three `ldr s?,[x?,#0x75c]`
+LOAD_OFF = 0x75c
+if V306:    # v3.0.6: same three loads, the data word moved (vamap.py: 0x5d656c -> 0x5d736c, ldr offset 0x75c -> 0x36c)
+    SCALE_VA = 0x5d736c
+    LOAD_SITES = (0x173b9c, 0x178064, 0x18a860)
+    LOAD_OFF = 0x36c
 NEW = 1.0
 
 
@@ -35,7 +42,7 @@ def patch_so(data):
         print('NATIVE RES: taa_scale site not found (other game version?): skipped'); return bytes(d)
     for va in LOAD_SITES:
         w = struct.unpack_from('<I', d, va)[0]
-        if (w & 0xFFC00000) != 0xBD400000 or ((w >> 10) & 0xFFF) != 0x75c // 4:
+        if (w & 0xFFC00000) != 0xBD400000 or ((w >> 10) & 0xFFF) != LOAD_OFF // 4:
             print('NATIVE RES: load site %#x changed: skipped' % va); return bytes(d)
     struct.pack_into('<f', d, fo, NEW)
     print('NATIVE RES: taa_scale 0.5 -> %.1f (file offset %#x)' % (NEW, fo))
