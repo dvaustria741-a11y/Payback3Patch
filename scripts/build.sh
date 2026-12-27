@@ -63,7 +63,8 @@ patch_files=("$ROOT"/patches/*.patch)
 if [ "${#patch_files[@]}" -eq 0 ]; then
   echo "no patches/*.patch found: repackage and re-sign only"
 else
-  java -jar "$APKTOOL_JAR" d -f -o "$WORK/decoded" "$WORK/in/base.apk"
+  # -r: do NOT decode/rebuild resources. apktool turns res references it cannot resolve into @null (the pob_mute_button_icon_selector_default selector lost both drawables -> InflateException when the PubMatic video ad shows). Only smali is patched, so resources.arsc / AndroidManifest.xml / res/ stay byte-identical.
+  java -jar "$APKTOOL_JAR" d -r -f -o "$WORK/decoded" "$WORK/in/base.apk"
   for p in "${patch_files[@]}"; do
     echo "applying $(basename "$p")"
     (cd "$WORK/decoded" && patch -p1 --no-backup-if-mismatch < "$p")
