@@ -34,7 +34,7 @@ case " $SUPPORTED_VERSION_CODES " in *" $vcode "*) ;; *) echo "::error::versionC
 # knows v3.0.5. Until they are ported, 3.0.6 gets only the smali license patch (patches/*.patch), the dex compression and the signing.
 SKIP_LIB_PATCHES=0; [ "$vcode" = "25" ] && SKIP_LIB_PATCHES=1
 # Scripts already ported to v3.0.6 (their 3.0.6 tables pass every guard on the real 3.0.6 libpayback3.so). Add a script here when it is ported.
-PORTED_306=" patch_fps.py "
+PORTED_306=" patch_fps.py patch_menu.py "
 py() { if [ "$SKIP_LIB_PATCHES" = "1" ] && [ "${PORTED_306#* $(basename "$1") }" = "$PORTED_306" ]; then echo "skip $(basename "$1") (v3.0.6 is not supported by this patch yet)"; else python3 "$@"; fi; }
 
 # patch_fps.py and patch_menu.py carry per-version site tables (v3.0.3 = 20, v3.0.4 = 22) and abort on any other lib.

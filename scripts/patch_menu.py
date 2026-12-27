@@ -559,9 +559,27 @@ CFG303 = dict(
     PROJ_FN=0x17c798, OBJ_FN=None, CAM=None, LICM=None, JIT_SITE=None, SHADOW=None,
 )
 
+# v3.0.6 (versionCode 25). NOTE: the dict above named CFG304 holds the v3.0.5 sites (it is what the 3.0.5 build uses). Every 3.0.6 value below is the 3.0.5 value mapped with
+# tools/port/vamap.py (code / .data.rel.ro) or read from the game's own data: the .bss row-value pointers of the Graphics page table are all +0xe00 (read from the table rows
+# themselves), BSS_OLD_END comes from the .bss program header (0x5d6400 + 0x4da8858). The guards in use_version() / patch_so() must pass on the real 3.0.6 lib.
+CFG306 = dict(
+    CAVE=0x5380000, BSS_OLD_END=0x537ec58, MEMSZ_OLD=0x4da8858,
+    OLD_TABLE=0x5c6e98, OLD_TERM=0x5c6fd0, OLD_TABLE2=0x5c7888, OLD_TERM2=0x5c79c0,
+    NODE_PTR_VADDR=0x5c7128, NODE_PTR2_VADDR=0x5c7b18, BACKLINK=0x5c70f0,
+    LOOKUP=0x2fff9c, SAVE_FN=0x37fbe4,
+    SHADER_CALLS=(0x166700, 0x1671b8), PLT_CREATE_SHADER=0x5b6d90,
+    F_OPEN=0x1156e4, F_READ=0x115a0c, F_WRITE=0x1183d8, F_CLOSE=0x115a34,
+    CTOR0_SLOT=0x5cd370,
+    FPS_LOAD_CALL=0x380030, FPS_FN=0x181434, FPS_IDX=0x4274ea0, FPS_GET=0x1813d8,
+    PROJ_FN=0x17cdf4, OBJ_FN=0x153cc0, CAM=0x4280e78, JIT_SITE=0x3a71f4,
+    SHADOW=dict(VAR=0x4274e9c, ROW_P1=0xb0, LOAD=0x380008, LOAD_WORD=0xB901DEA8, CLAMP=0x181858, CLAMP_W0=0x7100051F, CLAMP_W1=0x1A9FB508, ADD=0x155470, ADD_WORD=0xD101C3FF),
+    LICM=dict(PLT_MALLOC=0x5b65f0, PLT_MEMCPY=0x5b64d0, LOADER=0x166458, LOADER_WORD0=0xA9BA7BFD,
+              SITES=((0x166684, 0x5b65f0), (0x1666b0, 0x5b65f0), (0x1666c0, 0x5b64d0))),
+)
+
 
 def use_version(d):
-    for cfg in (CFG303, CFG304):
+    for cfg in (CFG303, CFG304, CFG306):
         if struct.unpack_from('<Q', d, cfg['NODE_PTR_VADDR'] + DATA_DELTA)[0] == cfg['OLD_TABLE'] and \
            struct.unpack_from('<Q', d, cfg['NODE_PTR2_VADDR'] + DATA_DELTA)[0] == cfg['OLD_TABLE2'] and \
            w(d, cfg['SAVE_FN']) == 0xA9BC7BFD:
@@ -588,7 +606,7 @@ def use_version(d):
             assert g['BSS'] % 8 == 0 and (g['BSS'] & 0xFFF) + 0x10 + 2 * g['NROWS'] * 24 + 0x300 <= 0x2000
             assert g['CAVE'] > g['BSS'] + 0x1000 and g['CAVE'] % SEG_ALIGN == 0
             return
-    raise AssertionError('unsupported libpayback3.so (not v3.0.3 / v3.0.4)')
+    raise AssertionError('unsupported libpayback3.so (not v3.0.3 / v3.0.4 / v3.0.5 / v3.0.6)')
 
 
 PARTS = int(os.environ.get('P3_MENU_PARTS', 'df'), 16)   # 80 FPS BOOST swap code (v3.0.4), 40 object draw distance (v3.0.4), 1 row+table, 2 phrase hook, 4 shader hook (S sentinel), 10 save/load, 20 far-plane scaling (projection hook; OFF by default: it blacked out the sky, the lower the slider the bigger the black area; set P3_MENU_PARTS=7f to test it)
