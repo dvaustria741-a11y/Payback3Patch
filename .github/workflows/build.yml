@@ -15,7 +15,7 @@ on:
         type: boolean
         default: false
       disable:
-        description: "Crash hunting: comma list of patches to switch off, e.g. MINIMAP_TILT,CLIMB (names = the P3_ variables in scripts/build.sh: MINIMAP_TILT, MINIMAP, CLIMB, HELMET, HELMET_SHOP, ANIM, RADIO_UI, RADIO, HUD_IMAGES, KNIFE, RUNJUMP, CAMERA_BTN, FPS, LICM)"
+        description: "Crash hunting: comma list of patches to switch off, e.g. MINIMAP_TILT,HELMET (names = the P3_ variables in scripts/build.sh: MINIMAP_TILT, MINIMAP, HELMET, HELMET_SHOP, ANIM, RADIO_UI, RADIO, HUD_IMAGES, KNIFE, RUNJUMP, CAMERA_BTN, FPS, LICM)"
         default: ''
       merge_single_apk:
         description: Also merge the signed splits into one APK (optional, untested)

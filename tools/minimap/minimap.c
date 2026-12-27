@@ -37,7 +37,7 @@ __asm__(".text\n.global hook_rad\nhook_rad:\n"
  * inside the HUD function 0x1fe300..0x205800, so any other user of 0x454fd0 is untouched.
  * Sites: hook_pt_a replaces `str d2, [sp, #0x58]` (normal path, point in v2), hook_pt_b replaces `tst w0, #0xff` (clipped path: the point is already at
  * [sp, #0x58]; flags are set at the end exactly like the original). Only x30, v2 and the flags change; q16-q22 and x15-x17 are saved. */
-#define MMADDR 0x537ecc0ul   /* f32 R, pad, u64 caller lr: free bss words between the Health state (0x537ec58, 32 bytes) and the climb state (0x537ed00) */
+#define MMADDR 0x537ecc0ul   /* f32 R, pad, u64 caller lr: free bss words between the Health state (0x537ec58, 32 bytes), ending before 0x537ed00 */
 __asm__(".text\n"
 ".macro TILT mode, L\n"
 "  sub sp, sp, #0xa0\n"
