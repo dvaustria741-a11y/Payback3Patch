@@ -156,6 +156,9 @@ Verified here: spirv-val, Unicorn emulation of the real patched bytes. Not verif
 ## Custom HUD images
 PNGs listed in `assets/hud/hud.json` are drawn on the HUD, on foot and/or in vehicle, in their own flat colours. A test badge (red, green, blue dots) is enabled under the camera button. The original PNGs and `hud.json` are also stored untouched in `base.apk` at `assets/p3patch/hud/`. Guide: `docs/CUSTOM_HUD.md`. Verified by emulation and patch run only; not tested on a device.
 
+## Fix: in-game crash with no player ped (3.0.6)
+`aim_hook` read `[ped + 0x604]` when the ped being updated (`[x20 + 0xac0]`) and the local player lookup (`0x301610`) were both 0 (no player ped, e.g. respawn or mission change), so the equality check passed and the load faulted at address `0x604` (SIGSEGV, `libpayback3.so` cave `+0x13f8` in the P3Log trace of 2026-12-27 18:11). `camera_btn.S` now leaves the hook when the ped is 0; `camera_btn(_306).bin/.json` rebuilt. Emulated on the real patched 3.0.6 lib: before = fault at the trace address, after = clean return. Not tested in game.
+
 ## Scope button icon
 The Scope button now uses its own crosshair (`assets/glyphs/scope_135.png`, white + alpha) instead of the stock Shoot crosshair; `scripts/patch_glyphs.py` writes it into `FE.amct`. The Shoot button is unchanged. Patch run checked; not tested on a device.
 

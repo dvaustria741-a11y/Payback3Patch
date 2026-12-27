@@ -335,6 +335,7 @@ aim_hook:
     strb w0, [x21]
 1:
     ldr x19, [x20, #2752]         // ped being updated
+    cbz x19, 9f                   // no ped (respawn / mission change): the local-player lookup below can also return 0, 0 == 0 passed the compare and ldr [x19, #1540] faulted at 0x604
     movz x16, #0xeb70            // index of the local player, as the game reads it at 0x2d826c
     movk x16, #0x2fa, lsl #16
     ldr w0, [x17, x16]
