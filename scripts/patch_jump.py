@@ -16,6 +16,7 @@ P3_JUMP_SNAP=0 keeps the old fade-in and height phase. P3_JUMP_TICKS_LOG2=N chan
 Other builds (store-site signature only): old behaviour, the stock clip 29 plays while moving too.
 P3_RUNJUMP=0 disables; P3_RUN_JUMP_CLIP=<id> picks the clip slot (default 35, must match patch_anim; never 56-58 = weapon clips, never 10-28 = seated vehicle poses).
 """
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__))); from p3ver import A, F  # v3.0.6: A() maps 3.0.5 addresses, F() picks the _306 blob
 import os, struct, sys, zipfile
 
 LIB = 'lib/arm64-v8a/libpayback3.so'
@@ -28,13 +29,13 @@ SIG = struct.pack('<4I', FMOV_S1_025, FCMP_S0_S1, CSET_W8_LT, STRB_W8_X21_10)
 RUN_CLIP = int(os.environ.get('P3_RUN_JUMP_CLIP', '35'))
 SNAP = os.environ.get('P3_JUMP_SNAP', '1') != '0'
 
-STORE = 0x365014
+STORE = A(0x365014)
 CAVE_B = None        # 15 words appended to the patch_menu cave (3.0.5 has no 60-byte padding run), so this runs after patch_menu.py
 MENU_CAVE, PHDR_NOTE = 0x5380000, 0x40 + 8 * 0x38
-BUILDER_CBZ = 0x364b18   # cbz w9,<return false>: the 'standing still' byte (event+0x10) gate; nop'd so moving jumps get a layer too
-BUILDER = {0x364ba4: (0x529A5208, 0x529A5203), 0x364ba8: (0x72A81468, 0x72A81463), 0x364bb4: (0x1E270104, 0x1E270064)}
-RET1 = 0x364bd4
-CALLER = 0x127388
+BUILDER_CBZ = A(0x364b18)   # cbz w9,<return false>: the 'standing still' byte (event+0x10) gate; nop'd so moving jumps get a layer too
+BUILDER = {A(0x364ba4): (0x529A5208, 0x529A5203), A(0x364ba8): (0x72A81468, 0x72A81463), A(0x364bb4): (0x1E270104, 0x1E270064)}
+RET1 = A(0x364bd4)
+CALLER = A(0x127388)
 CBZ_W9 = 0x340006A9; NOP = 0xD503201F
 PHASE_FBITS = int(os.environ.get('P3_JUMP_TICKS_LOG2', '7'))   # moving jump plays over 2**N ticks from takeoff, default 128. The game tick runs ~120/s (measured from recordings), so ~1.07s
 
@@ -64,7 +65,7 @@ def patch_so(data):
     if have_cave: CAVE_B = MENU_CAVE + nt[5]
     site = find_site(d)
     assert w(d, site) == CSET_W8_LT
-    full = (have_cave and site == 0x365014 and w(d, RET1) == 0x52800020 and w(d, CALLER) == 0x528003AA and w(d, BUILDER_CBZ) == CBZ_W9
+    full = (have_cave and site == A(0x365014) and w(d, RET1) == 0x52800020 and w(d, CALLER) == 0x528003AA and w(d, BUILDER_CBZ) == CBZ_W9
             and all(w(d, a) == o for a, (o, n) in BUILDER.items())
             )
     if not full:

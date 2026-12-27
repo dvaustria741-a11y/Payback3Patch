@@ -11,6 +11,7 @@ attack timer [char+0x678] counting up from negative to 0.
 Runs after patch_menu.py: the code is appended to the menu cave segment (phdr #8). Every site word is checked first;
 any other build, or no cave (P3_RUNTIME=0), leaves the lib untouched. P3_KNIFE=0 disables.
 """
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__))); from p3ver import A, F  # v3.0.6: A() maps 3.0.5 addresses, F() picks the _306 blob
 import os, struct, sys, zipfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import patch_menu as M
@@ -19,15 +20,15 @@ from patch_menu import Asm, ldr_w, b_, w, put
 LIB = M.LIB
 PHDR_NOTE = M.PHDR_NOTE
 CAVE = 0x5380000
-TABLE = 0x537de58 + 0x600          # patch_menu BSS_OLD_END (v3.0.4) + 0x600
-PSITE, PSITE_WORD = 0x12690c, 0x1400001A   # b 0x126974   (knife block, s0 = raw phase)
-PBACK = 0x126980                  # past the stock clamp
-SITE = 0x126b58                   # str s12, [sp, #0x1b0]   (single-clip layer: channel weight = ramp)
-BACK = 0x126b5c                   # b 0x126bd0              (next instruction of the stock code)
+TABLE = A(0x537de58) + 0x600          # patch_menu BSS_OLD_END (v3.0.4) + 0x600
+PSITE, PSITE_WORD = A(0x12690c), 0x1400001A   # b 0x126974   (knife block, s0 = raw phase)
+PBACK = A(0x126980)                  # past the stock clamp
+SITE = A(0x126b58)                   # str s12, [sp, #0x1b0]   (single-clip layer: channel weight = ramp)
+BACK = A(0x126b5c)                   # b 0x126bd0              (next instruction of the stock code)
 SITE_WORD, BACK_WORD = 0xBD01B3EC, 0x1400001D
-CHECKS = {0x126718: 0x34000EA8,   # cbz w8, 0x1268ec        (state 0 -> knife block)
-          0x126904: 0x52800648,   # mov w8, #0x32           (the knife block's clip)
-          0x126b54: 0x54000061,   # b.ne 0x126b60           (pair path; w21 == 0x3b means single clip)
+CHECKS = {A(0x126718): 0x34000EA8,   # cbz w8, 0x1268ec        (state 0 -> knife block)
+          A(0x126904): 0x52800648,   # mov w8, #0x32           (the knife block's clip)
+          A(0x126b54): 0x54000061,   # b.ne 0x126b60           (pair path; w21 == 0x3b means single clip)
           SITE: SITE_WORD, BACK: BACK_WORD,
           PSITE: PSITE_WORD}
 STATE = 0x604

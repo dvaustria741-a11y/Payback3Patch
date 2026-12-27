@@ -4,9 +4,11 @@ Builds a re-signed (and optionally patched) Payback 3 split APK set in GitHub Ac
 
 Target build: `net.apex_designs.pb3`, **versionCode 24 (v3.0.5)**. The build aborts on any other package or versionCode. For 3.0.3 / 3.0.4 use a commit from before the 3.0.5 port.
 
-## v3.0.6 base (`base-apk` now holds it)
+## v3.0.6 base (`base-apk` holds it, plus the 3.0.5 set as `Payback_3_3_0_5_HQ.1.apks`)
 
-`base-apk` holds `Payback_3_3_0_6_HQ.apks` (3.0.6 + `assets/hq_pack.zip` + the `HqUnpack` loader called at the start of `PaybackActivity.HQPackStart()`, unsigned). `libpayback3.so` and `Shaders.pack` changed in 3.0.6 (lib 6145112 bytes vs 6141528), so for versionCode 25 `scripts/build.sh` runs only the smali license patch, the dex compression and the signing; every `patch_*.py` is skipped until it is ported (the build log lists each skipped script). The full patch set still needs the 3.0.5 base (versionCode 24).
+`base-apk` holds `Payback_3_3_0_6_HQ.apks` (3.0.6 + `assets/hq_pack.zip` + the `HqUnpack` loader, unsigned). `libpayback3.so` and `Shaders.pack` changed in 3.0.6 (lib 6145112 bytes vs 6141528). `scripts/build.sh` exports `P3_VCODE` (25 = 3.0.6) and `scripts/p3ver.py` maps every 3.0.5 address (`A()`), guard word (`G()`) and native blob (`F()` -> `assets/*_306.bin`) to 3.0.6; the tables are in `tools/port/` (`sites306.json`, `guards306.json`, `map306.json`; made with `align.py` / `vamap.py` / `genguards.py`, blobs rebuilt by `tools/port/build306.py`). 3.0.5 output is byte-identical to before (checked by running old and new scripts on the 3.0.5 lib).
+**Ported to 3.0.6 (all guards pass on the real 3.0.6 lib, NOT tested on a device):** 120 FPS, Graphics rows (patch_menu), radio core, camera button, HUD images, radio UI, jump, knife, minimap, helmet shop, helmet, glyphs, minimap ring, anim.
+**Not ported yet (skipped on 3.0.6, build log lists them):** patch_shaders.py (REMOVE GRAIN / SHARP IMAGE shader edits: the menu rows exist but change nothing), patch_licm.py (FPS BOOST: row without effect), patch_fogskip.py (two sites changed in 3.0.6), the off-by-default native_res / indirect_full / no_jitter.
 
 ## 1. Place the original .apks (once)
 

@@ -4,12 +4,13 @@ off again when you leave the vehicle, plus a probe line "V a b c" (vehicle type 
 usage: patch_helmet.py split_config.arm64_v8a.apk   (after patch_menu.py, patch_camera_btn.py and patch_radio_ui.py; before patch_licm.py; P3_HELMET=0 disables)
 Sites (v3.0.5): 0x215230 vehicle HUD call, 0x329ea4 frame loop call. patch_radio_ui.py already redirects both to its own hooks, so the current `bl` target is read
 and stored as cfg_next_*; the helmet hooks run it and then do their own work."""
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__))); from p3ver import A, F  # v3.0.6: A() maps 3.0.5 addresses, F() picks the _306 blob
 import hashlib, json, os, struct, sys, zipfile
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import patch_menu as M
 from patch_menu import bl_, w, put
 
-SITE_HUD, SITE_TICK = 0x215230, 0x329ea4
+SITE_HUD, SITE_TICK = A(0x215230), A(0x329ea4)
 CAVE_LIMIT = 0x20000
 
 
@@ -33,8 +34,8 @@ def patch_so(data):
     assert nt[6] == size and off + size == len(d), 'menu cave is not the last thing in the lib file'
     nh, nk = bl_target(d, SITE_HUD), bl_target(d, SITE_TICK)
     assert nh >= 0x5380000 and nk >= 0x5380000, 'radio_ui hooks are not in place (run patch_radio_ui.py first); chain would skip them'
-    meta = json.load(open(os.path.join(HERE, '..', 'assets', 'helmet.json')))
-    code = bytearray(open(os.path.join(HERE, '..', 'assets', 'helmet.bin'), 'rb').read())
+    meta = json.load(open(os.path.join(HERE, '..', 'assets', F('helmet.json'))))
+    code = bytearray(open(os.path.join(HERE, '..', 'assets', F('helmet.bin')), 'rb').read())
     assert hashlib.sha1(code).hexdigest() == meta['sha1'], 'helmet.bin does not match helmet.json'
     at = 0x5380000 + size; sym = meta['sym']
     assert at % 16 == 0 and size + len(code) <= CAVE_LIMIT, 'code cave full'

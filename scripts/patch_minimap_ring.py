@@ -9,6 +9,7 @@ patch_minimap.py reshapes uses the same centre and R = 175.5 glyph px, so the ne
 half width KX*R, half height KY*R, corner radius KR*R (KX / KY / KR must stay equal to tools/minimap/minimap.c).
 The shadow keeps the radial profile measured on the stock ring, applied to the distance from the rectangle's edge.
 Pixel format: RGBA4444 (tools/atlas/rgba4444.py)."""
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__))); from p3ver import A, F  # v3.0.6: A() maps 3.0.5 addresses, F() picks the _306 blob
 import os, shutil, struct, subprocess, sys, tempfile, zipfile
 try:
     import numpy, PIL

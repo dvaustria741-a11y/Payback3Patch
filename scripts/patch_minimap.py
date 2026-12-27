@@ -8,23 +8,25 @@ The stock minimap is a 64 segment triangle fan drawn by the big HUD function (0x
   0x1feffc / 0x1ff02c  `str s1,[sp,#0x80]` (radius the map icons are clamped to)                         -> bl hook_rad (a bit smaller, icons stay inside)
   0x455a30 / 0x4559e0 / 0x454fd0  perspective tilt of the road points (hook_pt_a / hook_pt_b / entry_hook), OFF by default, P3_MINIMAP_TILT=1 enables
 P3_MINIMAP_PROBE=1 (off by default): the fan is drawn in magenta instead of grey."""
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__))); from p3ver import A, F, G  # v3.0.6: A() maps 3.0.5 addresses, F() picks the _306 blob
 import hashlib, json, os, struct, sys, zipfile
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import patch_menu as M
 from patch_menu import b_, bl_, w, put
 
-SINCOS = 0x5b5c00
-FAN_SITES = (0x1fed40, 0x1fed60)
-N_SITE = 0x2025b0
-RAD_SITES = (0x1feffc, 0x1ff02c)
-TILT_A, TILT_B, ENTRY = 0x455a30, 0x4559e0, 0x454fd0   # tilt: `str d2,[sp,#0x58]` / `tst w0,#0xff` in the point loop of 0x455878, entry `sub sp,sp,#0x130` of 0x454fd0
-GUARDS = {0x1fed40: 0x940edbb0, 0x1fed60: 0x940edba8, 0x2025b0: 0x940ecd94, 0x1feffc: 0xbd0083e1, 0x1ff02c: 0xbd0083e1,
-          0x1fed8c: 0x528fefe1, 0x1fed90: 0x528fefe2, 0x1fed94: 0x528fefe3, 0x1fed9c: 0x72bfefe1, 0x1feda0: 0x72bfefe2, 0x1feda4: 0x72bfefe3,
-          0x2003bc: 0x0b0d0195, 0x2003dc: 0x32081d95, 0x24f004: 0xFC190FEE, 0x24f6b4: 0x2F00E400,
-          0x455a30: 0xfd002fe2, 0x4559e0: 0x72001c1f, 0x454fd0: 0xd104c3ff, 0x454fd4: 0x6d0a3bef}
-PROBE = {0x1fed8c: 0x52801fe1, 0x1fed90: 0x52801fe2, 0x1fed94: 0x52801fe3,        # mov wN,#0x00ff
-         0x1fed9c: 0x72bfffe1, 0x1feda0: 0x72bfffe2, 0x1feda4: 0x72bfffe3,
-         0x2003bc: 0x32089ff5, 0x2003dc: 0x32089ff5}      # polylines (turf lines, police circle): mov w21,#0xff00ff00 = bright green        # movk wN,#0xffff,lsl #16  -> 0xffff00ff (magenta)
+SINCOS = A(0x5b5c00)
+FAN_SITES = (A(0x1fed40), A(0x1fed60))
+N_SITE = A(0x2025b0)
+RAD_SITES = (A(0x1feffc), A(0x1ff02c))
+TILT_A, TILT_B, ENTRY = A(0x455a30), A(0x4559e0), A(0x454fd0)   # tilt: `str d2,[sp,#0x58]` / `tst w0,#0xff` in the point loop of 0x455878, entry `sub sp,sp,#0x130` of 0x454fd0
+GUARDS = {A(0x1fed40): 0x940edbb0, A(0x1fed60): 0x940edba8, A(0x2025b0): 0x940ecd94, A(0x1feffc): 0xbd0083e1, A(0x1ff02c): 0xbd0083e1,
+          A(0x1fed8c): 0x528fefe1, A(0x1fed90): 0x528fefe2, A(0x1fed94): 0x528fefe3, A(0x1fed9c): 0x72bfefe1, A(0x1feda0): 0x72bfefe2, A(0x1feda4): 0x72bfefe3,
+          A(0x2003bc): 0x0b0d0195, A(0x2003dc): 0x32081d95, A(0x24f004): 0xFC190FEE, A(0x24f6b4): 0x2F00E400,
+          A(0x455a30): 0xfd002fe2, A(0x4559e0): 0x72001c1f, A(0x454fd0): 0xd104c3ff, A(0x454fd4): 0x6d0a3bef}
+GUARDS = G('minimap', GUARDS)
+PROBE = {A(0x1fed8c): 0x52801fe1, A(0x1fed90): 0x52801fe2, A(0x1fed94): 0x52801fe3,        # mov wN,#0x00ff
+         A(0x1fed9c): 0x72bfffe1, A(0x1feda0): 0x72bfffe2, A(0x1feda4): 0x72bfffe3,
+         A(0x2003bc): 0x32089ff5, A(0x2003dc): 0x32089ff5}      # polylines (turf lines, police circle): mov w21,#0xff00ff00 = bright green        # movk wN,#0xffff,lsl #16  -> 0xffff00ff (magenta)
 CAVE_LIMIT = 0x9000
 
 
@@ -36,8 +38,8 @@ def patch_so(data):
     assert nt[0] == 1 and nt[1] == 5 and nt[3] == 0x5380000, 'patch_menu cave missing (run patch_menu.py first)'
     off, size = nt[2], nt[5]
     assert nt[6] == size and off + size == len(d), 'menu cave is not the last thing in the lib file'
-    meta = json.load(open(os.path.join(HERE, '..', 'assets', 'minimap.json')))
-    code = bytearray(open(os.path.join(HERE, '..', 'assets', 'minimap.bin'), 'rb').read())
+    meta = json.load(open(os.path.join(HERE, '..', 'assets', F('minimap.json'))))
+    code = bytearray(open(os.path.join(HERE, '..', 'assets', F('minimap.bin')), 'rb').read())
     assert hashlib.sha1(code).hexdigest() == meta['sha1'], 'minimap.bin does not match minimap.json'
     at = 0x5380000 + size; sym = meta['sym']
     assert at % 16 == 0 and size + len(code) <= CAVE_LIMIT, 'code cave full'

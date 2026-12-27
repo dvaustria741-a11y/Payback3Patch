@@ -16,6 +16,7 @@ Runs after patch_menu.py: its code is appended to the menu cave segment (phdr #8
 state words live in the zero page that patch_menu.py added after .bss. Sites verified for v3.0.4 (versionCode 22) only;
 any other lib is left untouched. Env: P3_RADIO (default 1, 0 = off).
 """
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__))); from p3ver import A, F  # v3.0.6: A() maps 3.0.5 addresses, F() picks the _306 blob
 import os, struct, sys, zipfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import patch_menu as M
@@ -28,15 +29,15 @@ PHDR_LOAD3 = 0x40 + 3 * 0x38
 
 # ---- v3.0.4 sites (read from the base lib dex-free: update fn, music state tables) ----------------------------------
 CFG = dict(
-    CAVE=0x5380000, BSS_OLD_END=0x537de58,
-    UPDATE=0x1c532c, UPDATE_WORD0=0xD10643FF,        # sub sp, sp, #0x190 (first instruction of the music manager update)
-    STATE=0x2d72a4c,                                  # active music state; 4..8 = radio station 0..4
-    NCOUNT=0x2d72a48,                                 # number of songs in the names table
-    TRACK=0x2d72a68,                                  # u32[state] current track index of each state
-    POS=0x2d72ab0,                                    # u32[state] elapsed ticks / resume position of each state
-    STREAM=0x2d72718,                                 # current stream slot (pointer)
-    STOP=0x1bc7b4,                                    # stop stream: x0 = &slot (clears the slot)
-    F_OPEN=0x115668, F_READ=0x115990, F_CLOSE=0x1159b8,
+    CAVE=0x5380000, BSS_OLD_END=A(0x537de58),
+    UPDATE=A(0x1c532c), UPDATE_WORD0=0xD10643FF,        # sub sp, sp, #0x190 (first instruction of the music manager update)
+    STATE=A(0x2d72a4c),                                  # active music state; 4..8 = radio station 0..4
+    NCOUNT=A(0x2d72a48),                                 # number of songs in the names table
+    TRACK=A(0x2d72a68),                                  # u32[state] current track index of each state
+    POS=A(0x2d72ab0),                                    # u32[state] elapsed ticks / resume position of each state
+    STREAM=A(0x2d72718),                                 # current stream slot (pointer)
+    STOP=A(0x1bc7b4),                                    # stop stream: x0 = &slot (clears the slot)
+    F_OPEN=A(0x115668), F_READ=A(0x115990), F_CLOSE=A(0x1159b8),
 )
 RBSS_OFF = 0x400            # radio words at BSS_OLD_END + 0x400: [0] frame counter, [4] last applied song number
 POLL_MASK = 0x3F            # poll every 64th update call
@@ -115,8 +116,8 @@ def build(cave_base, c):
 def patch_so(data):
     d = bytearray(data)
     c = CFG
-    if not (len(d) > c['UPDATE'] + 4 and w(d, c['UPDATE']) == c['UPDATE_WORD0'] and w(d, 0x1c4e14) == 0xA9BE7BFD
-            and w(d, c['STOP']) == 0xA9BE7BFD and w(d, c['F_CLOSE']) == 0x14000000 | ((0x5b5800 - c['F_CLOSE']) // 4 & 0x3FFFFFF)):
+    if not (len(d) > c['UPDATE'] + 4 and w(d, c['UPDATE']) == c['UPDATE_WORD0'] and w(d, A(0x1c4e14)) == 0xA9BE7BFD
+            and w(d, c['STOP']) == 0xA9BE7BFD and w(d, c['F_CLOSE']) == 0x14000000 | ((A(0x5b5800) - c['F_CLOSE']) // 4 & 0x3FFFFFF)):
         print('patch_radio: lib is not v3.0.4, skipped'); return bytes(d)
     nt = struct.unpack_from('<IIQQQQQQ', d, PHDR_NOTE)
     if nt[0] == 4:

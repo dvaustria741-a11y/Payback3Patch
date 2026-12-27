@@ -16,6 +16,7 @@ Same approach as the AdarshMPro mod: tap the game's own radio button in the vehi
     patch_radio.py (station track = chosen song, elapsed = 0, stop stream). P3_RADIO_SWAPV=1 swaps the sprite colour byte order, P3_RADIO_SWAPT=0 turns the text colour swap off (on by default).
 Env: P3_RADIO_UI (default 1, 0 = off).
 """
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__))); from p3ver import A, F, G as _P3G  # v3.0.6: A() maps 3.0.5 addresses, F() picks the _306 blob
 import hashlib, json, os, shutil, struct, subprocess, sys, tempfile, zipfile
 try:
     import numpy, PIL, scipy
@@ -33,23 +34,24 @@ import amct, rgba4444 as R4, make_sprites, patch_glyphs as G
 LIB = M.LIB
 PHDR_NOTE = M.PHDR_NOTE
 PHDR_LOAD3 = 0x40 + 3 * 0x38
-CAVE, BSS_OLD_END = 0x5380000, 0x537de58
-SITE_HUD, FN_HUD = 0x215230, 0x20dbc4
-SITE_TAP, FN_TAP = 0x20cd88, 0x1c4df0
-SITE_TICK, FN_TICK = 0x329ea4, 0x327dcc
+CAVE, BSS_OLD_END = 0x5380000, A(0x537de58)
+SITE_HUD, FN_HUD = A(0x215230), A(0x20dbc4)
+SITE_TAP, FN_TAP = A(0x20cd88), A(0x1c4df0)
+SITE_TICK, FN_TICK = A(0x329ea4), A(0x327dcc)
 ST_OFF, ST_SIZE = 0x500, 0x40                 # inside patch_menu's zero page (patch_radio uses +0x400..+0x410)
 CAVE_LIMIT = 0x3000 + 0x2000 + 0x4000
 
 
 def load_blob():
-    meta = json.load(open(os.path.join(HERE, '..', 'assets', 'radio_ui.json')))
-    blob = open(os.path.join(HERE, '..', 'assets', 'radio_ui.bin'), 'rb').read()
+    meta = json.load(open(os.path.join(HERE, '..', 'assets', F('radio_ui.json'))))
+    blob = open(os.path.join(HERE, '..', 'assets', F('radio_ui.bin')), 'rb').read()
     assert hashlib.sha1(blob).hexdigest() == meta['sha1'] and len(blob) == meta['size'], 'radio_ui.bin does not match radio_ui.json'
     return bytearray(blob), meta
 
 
-GUARDS = {0x24f004: 0xFC190FEE, 0x252138: 0xF0001C48, 0x22f308: 0x6DB63BEF, 0x22eb58: 0xFC1A0FE8, 0x1bc7b4: 0xA9BE7BFD, 0x1caa50: 0xA9BD7BFD,
+GUARDS = {A(0x24f004): 0xFC190FEE, A(0x252138): 0xF0001C48, A(0x22f308): 0x6DB63BEF, A(0x22eb58): 0xFC1A0FE8, A(0x1bc7b4): 0xA9BE7BFD, A(0x1caa50): 0xA9BD7BFD,
           FN_TAP: 0x528000A8, FN_HUD: 0x6DB63BEF, FN_TICK: 0x6DB733ED}
+GUARDS = _P3G('radio_ui', GUARDS)
 SITES = ((SITE_HUD, FN_HUD), (SITE_TAP, FN_TAP), (SITE_TICK, FN_TICK))
 
 

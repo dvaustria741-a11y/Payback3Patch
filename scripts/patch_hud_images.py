@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Adds the images listed in assets/hud/hud.json to the HUD. See docs/CUSTOM_HUD.md.
 usage: patch_hud_images.py base.apk split_config.arm64_v8a.apk   (after patch_camera_btn.py; P3_HUD_IMAGES=0 disables)"""
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__))); from p3ver import A, F  # v3.0.6: A() maps 3.0.5 addresses, F() picks the _306 blob
 import hashlib, json, os, shutil, struct, subprocess, sys, tempfile, zipfile
 try:
     import numpy, PIL
@@ -15,7 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.join(HERE, '..
 sys.path[:0] = [HERE, os.path.join(ROOT, 'tools', 'atlas')]
 import amct, rgba4444 as R4, patch_glyphs as G, patch_menu as M
 FREE = (0, 1690, 1187, 358)                    # empty atlas area (asserted below)
-SITES = ((0x201210, 'hook_a', 'cfg_prev_a'), (0x2011e4, 'hook_b', 'cfg_prev_b'))
+SITES = ((A(0x201210), 'hook_a', 'cfg_prev_a'), (A(0x2011e4), 'hook_b', 'cfg_prev_b'))
 SHOW = dict(foot=1, vehicle=2, both=3, scope=4, health_fill=5, health_frame=6)   # scope: drawn in the Scope button box (see tools/hud/hud.c)
 
 
@@ -71,12 +72,12 @@ def main(base, split):
     ent, _ = G.entries(dat); s, _e = ent[0x1a2]
     rw, rh, _o, rx, ry = struct.unpack_from('<HHbHH', dat, s)
 
-    meta = json.load(open(os.path.join(ROOT, 'assets', 'hud_images.json')))
-    code = bytearray(open(os.path.join(ROOT, 'assets', 'hud_images.bin'), 'rb').read())
+    meta = json.load(open(os.path.join(ROOT, 'assets', F('hud_images.json'))))
+    code = bytearray(open(os.path.join(ROOT, 'assets', F('hud_images.bin')), 'rb').read())
     assert hashlib.sha1(code).hexdigest() == meta['sha1']
     with zipfile.ZipFile(split) as z:
         d = bytearray(z.read(M.LIB))
-    assert M.w(d, 0x24f004) == 0xFC190FEE and M.w(d, 0x24f6b4) == 0x2F00E400, 'lib is not v3.0.5'
+    assert M.w(d, A(0x24f004)) == 0xFC190FEE and M.w(d, A(0x24f6b4)) == 0x2F00E400, 'lib is not v3.0.5'
     nt = struct.unpack_from('<IIQQQQQQ', d, M.PHDR_NOTE)
     off, size = nt[2], nt[5]
     assert nt[0] == 1 and nt[3] == 0x5380000 and off + size == len(d), 'patch_menu cave missing'
