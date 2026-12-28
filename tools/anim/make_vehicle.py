@@ -63,7 +63,9 @@ def build(A, an, name, speed=SPEED):
     Rz = np.diag([-1., -1., 1.])
     for t in range(len(Q)):
         Q[t][0] = G.mat2q((Rz @ L.quat_mat(Q[t][0]).T).T)
-    sp, sqs, _ = A.clip(SEAT_CLIP)
+    sp0, sqs0, _ = A.clip(SEAT_CLIP)   # the 16 frames are steering poses; the builder plays frame (steer + 0.5) * 15, so straight ahead = frame 7.5
+    sp = [(sp0[7] + sp0[8]) / 2]
+    sqs = [np.array([G.slerp(sqs0[7][b], sqs0[8][b], 0.5) for b in range(33)])]
     seat_q = sqs[0]
     # rotation blend into / out of the stock seat pose so the hand-over to clip 10 does not snap
     for k in range(BLEND):
