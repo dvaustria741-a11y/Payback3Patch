@@ -38,7 +38,7 @@ const volatile u32 cfg_vaddr = 0, cfg_next_hud = 0, cfg_next_tick = 0, cfg_next_
 #define AN_MS 900         /* length of the animation, ms */
 #define GIVE_NUM 1   /* gives back 1/4 of each loss (was 2/5, too strong) */
 #define GIVE_DEN 4
-typedef struct { u32 on; i32 last; u64 ped; i32 rfd, wfd; u32 pedid; i32 an_dir, an_blk; u64 an_ped, an_t0; } State;   /* pedid = (ped object id seen on foot) + 1, 0 = unknown */   /* rfd/wfd = pipe fds + 1 (0 = not created) */
+typedef struct { u32 on; i32 last; u64 ped; i32 rfd, wfd; u32 pedid; i32 an_dir, an_blk; u64 an_ped, an_t0; u32 dbg_calls, dbg_hits; u64 dbg_ped[3]; } State;   /* pedid = (ped object id seen on foot) + 1, 0 = unknown */   /* rfd/wfd = pipe fds + 1 (0 = not created) */
 typedef void (*text_t)(i32, const char*, u32, i32, float, float);
 typedef void (*glyph_t)(u32, u32, float, float);   /* 0x24f004(id, abgr colour, x, y), as in tools/camera_btn/camera_btn.S */
 typedef float (*gdim_t)(u32);                       /* 0x24f6b4 glyph width / 0x24f6d8 glyph height */
@@ -115,7 +115,7 @@ int __attribute__((section(".text.first"), noinline, used)) hook_hud(void* v0, v
 #if HELMET_DIAG
     /* ---- diagnostic lines (yellow, left, under the health bar): read them in a screenshot on foot / in a car / on a bike ---- */
     {
-        char buf[64]; int k; float dy = H * 0.045f, yy = H * 0.47f, dx = W * 0.03f; u32 yc = col(255, 255, 200, 60);
+        char buf[64]; int k; float dy = H * 0.038f, yy = H * 0.47f, dx = W * 0.03f; u32 yc = col(255, 255, 200, 60);
         k = 0; k += put(buf + k, 'F', flag); k += put(buf + k, 'S', slot); k += put(buf + k, 'A', (int)c0); k += put(buf + k, 'B', (int)c2); buf[k] = 0;
         text(0, buf, yc, 0, dx, yy);
         /* model data of the object the player entry points at (vehicle while driving): type info pointer and its bytes, no alignment test */
@@ -136,6 +136,16 @@ int __attribute__((section(".text.first"), noinline, used)) hook_hud(void* v0, v
             if (flag && pedo && okti) { seat = ((int (*)(u64))(b + 0x3513bcul))(pedo); idx = ((int (*)(u64, int))(b + 0x35181cul))(ti, seat); }
             k = 0; buf[k++] = 'C'; buf[k++] = ':'; k += put(buf + k, 's', seat); k += put(buf + k, 'i', idx); buf[k] = 0;
             text(0, buf, yc, 0, dx, yy + dy * 4.0f);
+        }
+        /* put-on animation state: local ped object (from the ped id learned on foot), seat clip byte, the hook's counters and the last distinct ped pointers it was called with */
+        {
+            u64 pd = s->pedid ? obj_of(b, s, s->pedid - 1) : 0; u8 s4a = 0;
+            if (okb) safe_read(s, (const void*)(ti + 0x4a2), &s4a, 1);
+            k = 0; buf[k++] = 'P'; buf[k++] = ':'; k += puthex(buf + k, pd); buf[k++] = ' '; k += put(buf + k, 'c', s4a); k += put(buf + k, 'i', (int)s->pedid); buf[k] = 0;
+            text(0, buf, yc, 0, dx, yy + dy * 5.0f);
+            k = 0; k += put(buf + k, 'n', (int)s->dbg_calls); k += put(buf + k, 'h', (int)s->dbg_hits); k += put(buf + k, 'a', s->an_ped != 0); buf[k] = 0;
+            text(0, buf, yc, 0, dx, yy + dy * 6.0f);
+            for (int j = 0; j < 3; j++) { k = 0; buf[k++] = '0' + j; buf[k++] = ':'; k += puthex(buf + k, s->dbg_ped[j]); buf[k] = 0; text(0, buf, yc, 0, dx, yy + dy * (float)(7 + j)); }
         }
     }
 #endif
@@ -194,6 +204,10 @@ int __attribute__((section(".text.first"), noinline, used)) hook_hud(void* v0, v
 
 u32 __attribute__((noinline, used)) hook_anim(void* ped, float* ph, float* wt) {
     u64 b = base(); volatile State* s = (volatile State*)(b + ST);
+#if HELMET_DIAG
+    s->dbg_calls++; if (s->an_ped && (u64)ped == s->an_ped) s->dbg_hits++;
+    if ((u64)ped != s->dbg_ped[0] && (u64)ped != s->dbg_ped[1] && (u64)ped != s->dbg_ped[2]) { s->dbg_ped[2] = s->dbg_ped[1]; s->dbg_ped[1] = s->dbg_ped[0]; s->dbg_ped[0] = (u64)ped; }
+#endif
     if (s->an_ped && (u64)ped == s->an_ped) {
         i64 dt = (i64)(now_ms() - s->an_t0);
         if (dt >= 0 && dt < AN_MS) {

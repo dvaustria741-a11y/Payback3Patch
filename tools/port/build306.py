@@ -45,7 +45,7 @@ for tool, src, out in TOOLS:
     text = open(p).read()
     text, nsplit = SPLIT.subn(split_sub, text)      # split pairs first (their halves are shorter than LIT's 6 digits)
     open(p, 'w').write(LIT.sub(sub, text))
-    env = dict(os.environ, HELMET_DIAG='0')
+    env = dict(os.environ, HELMET_DIAG=os.environ.get('HELMET_DIAG', '0'))
     subprocess.check_call([sys.executable, os.path.join(t, 'tools', tool, 'build.py')], env=env, stdout=subprocess.DEVNULL)
     for ext in ('bin', 'json'):
         shutil.copy(os.path.join(t, 'assets', '%s.%s' % (out, ext)), os.path.join(ROOT, 'assets', '%s_306.%s' % (out, ext)))
