@@ -17,6 +17,10 @@ on:
       out_tag:
         description: "Crash hunting: release that receives the signed .apks (default latest-build). Use a different tag per variant so builds do not overwrite each other"
         default: latest-build
+      hud_trace:
+        description: "Diagnostic: HUD draw trace (yellow lines on screen on foot: which code draws each HUD element). Use out_tag trace"
+        type: boolean
+        default: false
       merge_single_apk:
         description: Also merge the signed splits into one APK (optional, untested)
         type: boolean
@@ -96,6 +100,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASS: ${{ secrets.KEY_PASSWORD }}
           P3_NATIVE_RES: ${{ github.event.inputs.native_res == 'true' && '1' || '0' }}
+          P3_TRACE: ${{ github.event.inputs.hud_trace == 'true' && '1' || '0' }}
           P3_INDIRECT_FULL: ${{ github.event.inputs.indirect_full == 'true' && '1' || '0' }}
         run: |
           scripts/build.sh input/*.apks

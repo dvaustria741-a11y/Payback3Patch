@@ -1,17 +1,17 @@
 {
  "sym": {
-  "cfg_count": 5352,
-  "cfg_prev_a": 5560,
-  "cfg_prev_b": 5564,
-  "cfg_rh": 5336,
-  "cfg_rw": 5332,
-  "cfg_rx": 5340,
-  "cfg_ry": 5344,
-  "cfg_table": 5348,
-  "cfg_vaddr": 5328,
+  "cfg_count": 6216,
+  "cfg_prev_a": 6424,
+  "cfg_prev_b": 6428,
+  "cfg_rh": 6200,
+  "cfg_rw": 6196,
+  "cfg_rx": 6204,
+  "cfg_ry": 6208,
+  "cfg_table": 6212,
+  "cfg_vaddr": 6192,
   "hook_a": 0,
-  "hook_b": 5232
+  "hook_b": 6064
  },
- "size": 5568,
- "sha1": "3b455c200146199ddf40f5836de2ccc3a4f23612"
+ "size": 6432,
+ "sha1": "1ebd531df92fe1bf66e4e16854694993ec4732ba"
 }

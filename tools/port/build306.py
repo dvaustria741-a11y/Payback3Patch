@@ -10,7 +10,7 @@ import json, os, re, shutil, subprocess, sys, tempfile
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 M = {int(k, 16): int(v[0], 16) for k, v in json.load(open(os.path.join(ROOT, 'tools', 'port', 'map306.json'))).items() if v[0]}
 TOOLS = [('camera_btn', 'camera_btn.S', 'camera_btn'), ('helmet', 'helmet.c', 'helmet'), ('helmet_shop', 'helmet_shop.c', 'helmet_shop'),
-         ('hud', 'hud.c', 'hud_images'), ('minimap', 'minimap.c', 'minimap'), ('radio_ui', 'radio_ui.c', 'radio_ui')]
+         ('hud', 'hud.c', 'hud_images'), ('minimap', 'minimap.c', 'minimap'), ('radio_ui', 'radio_ui.c', 'radio_ui'), ('trace', 'trace.c', 'trace')]
 LIT = re.compile(r'0x([0-9a-fA-F]{6,8})(?![0-9a-fA-F])')
 
 

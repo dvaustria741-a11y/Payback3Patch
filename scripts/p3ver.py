@@ -8,7 +8,7 @@ _T = {}
 if V306:
     _p = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'port', 'sites306.json')
     _T = {int(k, 16): int(v, 16) for k, v in json.load(open(_p)).items()}
-_BLOBS = ('camera_btn', 'helmet', 'helmet_shop', 'hud_images', 'minimap', 'radio_ui')
+_BLOBS = ('camera_btn', 'helmet', 'helmet_shop', 'hud_images', 'minimap', 'radio_ui', 'trace')
 
 
 def A(x):
