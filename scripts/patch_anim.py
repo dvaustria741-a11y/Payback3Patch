@@ -25,6 +25,14 @@ CUSTOM = [int(x) for x in os.environ.get('P3_ANIM_FEMALE_CLIPS', '1,2,3,4,6,29' 
 RUNJUMP = os.environ.get('P3_RUNJUMP', '1') != '0'
 HANIM = os.environ.get('P3_HELMET_ANIM', '1') != '0'   # slot 35 = 9 moving-jump frames + the helmet put-on blocks (tools/anim/make_puton.py, hooked by tools/helmet/helmet.c via scripts/patch_helmet.py)
 KNIFE = os.environ.get('P3_KNIFE', '1') != '0'
+def _veh_enabled():
+    # the longer clip 10 is only valid together with the native hook of patch_vehicle_anim.py (it maps steering to frames 0..15): same conditions here
+    if os.environ.get('P3_VEH_ANIM', '1') == '0' or os.environ.get('P3_VCODE', '') != '25' or os.environ.get('P3_RUNTIME', '1') == '0': return False
+    try: import keystone  # noqa: F401
+    except ImportError: print('patch_anim: keystone-engine missing, vehicle clips not added'); return False
+    return True
+VEH = _veh_enabled()   # slot 10 (car seat: 16 steering poses) gets the enter/exit clips appended (assets/vehicle/car_seat_ext.bin, tools/anim/make_vehicle.py); scripts/patch_vehicle_anim.py plays them
+VEH_SLOT, VEH_STOCK_FRAMES, VEH_FRAMES = 10, 16, 213
 KNIFE_FRAMES = {50: 29}   # stock frame counts of the knife slots in v3.0.4; anything else = different build, do not touch
 RUN_CLIP = int(os.environ.get('P3_RUN_JUMP_CLIP', '35'))   # slot that holds the GTA V style moving-jump clip (patch_jump.py picks it). NOT 10-28: those are the seated vehicle poses (slot 10 is the car seat, the passenger played the jump when it was overwritten). NOT 56-58: those are the per-weapon-state clips (57 = assault rifle fire layer), overwriting them glitched shooting
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -102,6 +110,19 @@ def main(apk):
         assert p == len(blob)
         mod_raw = pack(male_raw, mod)
         print('patch_anim: knife clips %s written (male + female)' % sorted(KNIFE_FRAMES))
+    if VEH:
+        ext = open(os.path.join(HERE, '..', 'assets', 'vehicle', 'car_seat_ext.bin'), 'rb').read()
+        nf = struct.unpack('<H', ext[:2])[0]
+        assert len(ext) == 4 + 396 * nf and nf == VEH_FRAMES, 'car_seat_ext.bin is malformed'
+        o, sz, f, r = cm[VEH_SLOT]
+        if f == VEH_STOCK_FRAMES and sm[cs[VEH_SLOT][0]:cs[VEH_SLOT][0] + cs[VEH_SLOT][1]] == mod[o:o + sz]:
+            mod = mod[:o] + ext + mod[o + sz:]
+            cm = clips(mod)
+            if VEH_SLOT not in CUSTOM: CUSTOM.append(VEH_SLOT)
+            mod_raw = pack(male_raw, mod)
+            print('patch_anim: car-seat clip %d extended to %d frames (16 steering + enter/exit clips)' % (VEH_SLOT, nf))
+        else:
+            print('patch_anim: car-seat clip %d is not the stock clip, vehicle clips not added' % VEH_SLOT)
     new = {MALE: mod_raw}
     if os.environ.get('P3_ANIM_FEMALE', '1') != '0':
         parts = [sf[:HDR]]

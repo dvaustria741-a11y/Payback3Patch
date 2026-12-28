@@ -1,0 +1,21 @@
+# Vehicle enter / exit animations (work in progress)
+
+Request: GTA V style get-in / get-out for every vehicle, and NPCs that walk back to a car you pulled them out of.
+
+## Done (v3.0.6, not tested in game)
+* **Car ENTER** (left or right door by the seat side). `P3_VEH_ANIM=0` disables.
+
+## How it works
+* Clips: `tools/anim/make_vehicle.py` retargets the GTA V (Franklin pack) `CAR_open / CAR_getin / CAR_closedoor / CAR_getout / CAR_close` clips to the game skeleton.
+  Root motion is baked relative to the seat and the last frame of ENTER is the stock seat pose at straight-ahead steering. Previews: `docs/vehicle_anim/*.png`
+  (stick figure, three views, rough car outline). Output in `assets/vehicle/`.
+* Slot: the seat clip (slot 10) is 16 steering poses (builder frame = (steer + 0.5) * 15). `patch_anim.py` makes it 213 frames: the 16 stock ones, then
+  ENTER_L 16..78, ENTER_R 79..125, EXIT_L 126..176, EXIT_R 177..212 (`assets/vehicle/vehicle_clips.json`).
+* `scripts/patch_vehicle_anim.py`: hook 1 at 0x1e8b38 (the call that attaches the character to the seat) starts a timer and picks the side from the sign of ped+0x650 (seat x);
+  hook 2 at 0x1257f8 (builder, seated pose phase) plays the ENTER segment by time, steering frames otherwise. Only clip 10 with 213 frames is touched.
+
+## Known limits of this first step
+* The character is attached to the seat at once; the body is shown walking in because the clip has the door-side offset baked in. The vehicle can be driven during the 1.6-2.1 s.
+* Character heading and position pop to the vehicle frame when the clip starts (the character was walking up to the door).
+* Only cars that use seat clip 10. Bikes, trucks, boats, aircraft: unchanged.
+* EXIT clips are in the file but not played yet; the exit code path is not traced yet. NPC re-entry: not started.

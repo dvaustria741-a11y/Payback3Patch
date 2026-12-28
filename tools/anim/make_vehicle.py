@@ -120,4 +120,16 @@ if __name__ == '__main__':
             os.makedirs(sys.argv[4], exist_ok=True)
             import vehview as V
             V.sheet(A, P, Q, os.path.join(sys.argv[4], name + '.png'), name)
+    # extended car-seat clip (slot 10): the 16 stock steering frames first (the builder plays frame (steer + 0.5) * 15 of them, so normal driving is unchanged),
+    # then ENTER_L, ENTER_R, EXIT_L, EXIT_R. scripts/patch_vehicle_anim.py picks the segment by time.
+    sp, sq, _ = A.clip(SEAT_CLIP)
+    EP, EQ = [sp], [sq]; seg = {}; at = len(sp)
+    for name in ('ENTER_L', 'ENTER_R', 'EXIT_L', 'EXIT_R'):
+        P, Q = build(A, an, name); EP.append(P); EQ.append(Q); seg[name] = {'base': at, 'count': len(P)}; at += len(P)
+    EP, EQ = np.concatenate(EP), np.concatenate(EQ)
+    ext = L.enc_clip(A, EP, EQ, FPS)
+    assert len(ext) == 4 + 396 * at
+    open(os.path.join(out, 'car_seat_ext.bin'), 'wb').write(ext)
+    info['segments'] = seg; info['total_frames'] = at
+    print('car_seat_ext.bin: %d frames, segments %s' % (at, seg))
     json.dump(info, open(os.path.join(out, 'vehicle_clips.json'), 'w'), indent=1)

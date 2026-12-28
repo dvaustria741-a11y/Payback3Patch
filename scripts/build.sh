@@ -35,7 +35,7 @@ case " $SUPPORTED_VERSION_CODES " in *" $vcode "*) ;; *) echo "::error::versionC
 # A script missing from PORTED_306 below is skipped on 3.0.6 (none are at the moment); on 3.0.5 everything runs as before.
 SKIP_LIB_PATCHES=0; [ "$vcode" = "25" ] && SKIP_LIB_PATCHES=1
 # Scripts already ported to v3.0.6 (their 3.0.6 tables pass every guard on the real 3.0.6 libpayback3.so). Add a script here when it is ported.
-PORTED_306=" patch_fps.py patch_menu.py patch_radio.py patch_camera_btn.py patch_hud_images.py patch_radio_ui.py patch_jump.py patch_knife.py patch_minimap.py patch_helmet_shop.py patch_helmet.py patch_layout.py patch_trace.py patch_glyphs.py patch_minimap_ring.py patch_anim.py patch_shaders.py patch_licm.py patch_fogskip.py patch_native_res.py patch_indirect_full.py patch_no_jitter.py "
+PORTED_306=" patch_fps.py patch_menu.py patch_radio.py patch_camera_btn.py patch_hud_images.py patch_radio_ui.py patch_jump.py patch_knife.py patch_vehicle_anim.py patch_minimap.py patch_helmet_shop.py patch_helmet.py patch_layout.py patch_trace.py patch_glyphs.py patch_minimap_ring.py patch_anim.py patch_shaders.py patch_licm.py patch_fogskip.py patch_native_res.py patch_indirect_full.py patch_no_jitter.py "
 py() { if [ "$SKIP_LIB_PATCHES" = "1" ] && [ "${PORTED_306#* $(basename "$1") }" = "$PORTED_306" ]; then echo "skip $(basename "$1") (v3.0.6 is not supported by this patch yet)"; else python3 "$@"; fi; }
 
 # patch_fps.py and patch_menu.py carry per-version site tables (v3.0.3 = 20, v3.0.4 = 22) and abort on any other lib.
@@ -144,6 +144,10 @@ py "$ROOT/scripts/patch_jump.py" "$WORK/stage/split_config.arm64_v8a.apk"
 # Knife: stock arms when idle, a different attack each time (clip 50, written by patch_anim.py). Appends to the patch_menu cave, so it runs after
 # patch_menu.py and before patch_licm.py. P3_KNIFE=0 disables.
 py "$ROOT/scripts/patch_knife.py" "$WORK/stage/split_config.arm64_v8a.apk"
+
+# Car enter animation (v3.0.6): get-in clips appended to the car-seat clip (patch_anim.py) played by a hook in the anim builder + one in the enter-vehicle handler
+# (docs/VEHICLE_ANIM.md). Appends to the patch_menu cave, so it runs after patch_menu.py and before patch_licm.py. P3_VEH_ANIM=0 disables.
+py "$ROOT/scripts/patch_vehicle_anim.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
 # Minimap in the GTA 6 style (rounded rectangle, N badge in the corner; tools/minimap/minimap.c, docs/CUSTOM_HUD.md). Appends to the patch_menu cave, so it runs after patch_menu.py
 # and before patch_licm.py. P3_MINIMAP=0 disables.

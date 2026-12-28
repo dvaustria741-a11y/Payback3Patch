@@ -38,5 +38,24 @@
    -90.3,
    -58.7
   ]
- }
+ },
+ "segments": {
+  "ENTER_L": {
+   "base": 16,
+   "count": 63
+  },
+  "ENTER_R": {
+   "base": 79,
+   "count": 47
+  },
+  "EXIT_L": {
+   "base": 126,
+   "count": 51
+  },
+  "EXIT_R": {
+   "base": 177,
+   "count": 36
+  }
+ },
+ "total_frames": 213
 }
