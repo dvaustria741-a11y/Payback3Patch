@@ -236,7 +236,7 @@ static void trace_show(u64 b) {
     if (!n || n > 46 || !(W > 200.0f && H > 200.0f)) return;
     for (u32 i = 0; i < n; i++) {
         const TEnt* e = &t->e[i]; char buf[64]; int k = 0;
-        buf[k++] = "TGSF"[e->kind & 3]; buf[k++] = ' '; k += hexs(buf + k, e->off); buf[k++] = ' ';
+        buf[k++] = "TGSFHPL?"[e->kind & 7]; buf[k++] = ' '; k += hexs(buf + k, e->off); buf[k++] = ' ';
         k += itoa_(buf + k, (int)e->x); buf[k++] = ','; k += itoa_(buf + k, (int)e->y);
         buf[k++] = ' '; for (int j = 0; j < 11 && e->s[j]; j++) buf[k++] = e->s[j];
         buf[k++] = ' '; buf[k++] = 'x'; k += itoa_(buf + k, (int)e->hits); buf[k] = 0;

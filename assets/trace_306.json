@@ -1,19 +1,28 @@
 {
  "sym": {
+  "disp4": 572,
   "tramp1": 116,
   "ret2": 344,
+  "ret4": 576,
+  "ret5": 692,
+  "disp5": 688,
   "disp0": 108,
   "tramp2": 232,
+  "tramp4": 464,
   "disp2": 340,
   "disp1": 224,
-  "cfg_vaddr": 1276,
+  "cfg_vaddr": 1628,
   "ret3": 460,
+  "disp6": 804,
+  "tramp5": 580,
   "tramp0": 0,
   "ret1": 228,
+  "ret6": 808,
   "tramp3": 348,
+  "tramp6": 696,
   "ret0": 112,
   "disp3": 456
  },
- "size": 1280,
- "sha1": "793beb30b2a74405e9c4d4bf11f8502b388588a4"
+ "size": 1632,
+ "sha1": "1bd57b90d375273a274bdfcd2e5ef59a0ccfaf09"
 }

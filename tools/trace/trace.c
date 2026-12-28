@@ -1,9 +1,10 @@
 /* Draw trace (diagnostic, built only when the workflow input hud_trace is ticked): finds which code draws which on-screen element.
- * Entry hooks on the four draw functions (text 0x22f308, glyph 0x24f004, scaled glyph 0x24b4a4, glyph with 3 args 0x24f8b8): patch_trace.py replaces the first instruction of each
+ * Entry hooks on seven draw functions (text 0x22f308, glyph 0x24f004, scaled glyph 0x24b4a4, glyph with 3 args 0x24f8b8, rotated / scaled glyph 0x24f704, quad / panel 0x251a98, 0x24c7cc): patch_trace.py replaces the first instruction of each
  * with `b trampK`; the trampoline saves the argument registers, calls trace_log(kind, caller address, x0..x3, s0..s3), restores them, runs the displaced first instruction and jumps to the
  * function + 4. trace_log keeps one entry per (kind, call site) for every draw made while the PAUSE SCREEN is open (map, pins, pin popup), in a table at TRC.
  * The pause screen is recognised by its "Resume" text: the first "Resume" draw after the on-foot HUD was shown clears the table and sets `paused`; tools/hud/hud.c trace_show() prints the
  * table (three columns) when the on-foot HUD is back and clears `paused`. Top bar (y < 16 % of the screen) and the right menu column (text at x > 75 %) are skipped, they are the same on every pause screen.
+ * kind 4 rotated / scaled glyph (w0 = id, x/y = s0, s1), 5 quad / panel (w0 shown as hex, s0..s3), 6 function 0x24c7cc (w0 shown as hex, s0, s1).
  * kind 0 text (string = x1, x/y = s0, s1), 1 glyph (id = w0, x/y = s0, s1), 2 scaled glyph (id = w0, x0 y0 x1 y1 = s0..s3), 3 glyph 0x24f8b8 (w0 = id, x/y = s0, s1). */
 typedef unsigned int u32; typedef unsigned long u64; typedef unsigned char u8; typedef unsigned short u16;
 const volatile u32 cfg_vaddr = 0;
@@ -51,4 +52,4 @@ void trace_log(u32 kind, u64 lr, u64 a0, u64 a1, u64 a2, u64 a3, float s0, float
     "ldp x29, x30, [sp]\n ldp x0, x1, [sp, #0x10]\n ldp x2, x3, [sp, #0x20]\n ldp x4, x5, [sp, #0x30]\n ldp x6, x7, [sp, #0x40]\n ldp x8, x9, [sp, #0x50]\n" \
     "ldp d0, d1, [sp, #0x60]\n ldp d2, d3, [sp, #0x70]\n ldp d4, d5, [sp, #0x80]\n ldp d6, d7, [sp, #0x90]\n add sp, sp, #0xb0\n" \
     ".global disp" #k "\ndisp" #k ":\n .word 0\n.global ret" #k "\nret" #k ":\n .word 0\n"
-__asm__(".section .text.first,\"ax\"\n" TRAMP(0) TRAMP(1) TRAMP(2) TRAMP(3) ".text\n");
+__asm__(".section .text.first,\"ax\"\n" TRAMP(0) TRAMP(1) TRAMP(2) TRAMP(3) TRAMP(4) TRAMP(5) TRAMP(6) ".text\n");

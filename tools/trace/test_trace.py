@@ -20,7 +20,7 @@ STK = 0x20000000; mu.mem_map(STK, 0x10000); HEAP = 0x30000000; mu.mem_map(HEAP, 
 W, Hh = 2000.0, 1000.0
 RW, RH, TRC = A(0x2ac5db8), A(0x2ac5dbc), A(0x537e700)
 mu.mem_write(BASE + RW, struct.pack('<f', W)); mu.mem_write(BASE + RH, struct.pack('<f', Hh))
-FUNCS = [(0, A(0x22f308), 0xa0), (1, A(0x24f004), 0x70), (2, A(0x24b4a4), 0x60), (3, A(0x24f8b8), 0x50)]
+FUNCS = [(0, A(0x22f308), 0xa0), (1, A(0x24f004), 0x70), (2, A(0x24b4a4), 0x60), (3, A(0x24f8b8), 0x50), (4, A(0x24f704), 0x70), (5, A(0x251a98), 0x80), (6, A(0x24c7cc), 0x130)]
 mu.mem_write(HEAP + 0x100, b'Knife\0'); mu.mem_write(HEAP + 0x120, b'Resume\0')
 def run(kind, fn, frame, lr_off, x, y, sp=0x100):
     mu.reg_write(UC_ARM64_REG_SP, STK + 0x8000); sp0 = STK + 0x8000
@@ -48,16 +48,16 @@ n, tot, paused, ents = table(); assert (n, tot, paused) == (0, 0, 0), (n, tot, p
 run(0, FUNCS[0][1], FUNCS[0][2], LR + 0x300, 1900.0, 400.0, 0x120)                                                 # "Resume" (menu column: not logged itself) starts the table
 n, tot, paused, ents = table(); assert (n, tot, paused) == (0, 0, 1), (n, tot, paused)
 for k, fn, frame in FUNCS: run(k, fn, frame, LR + 4 * k, 1000.0, 400.0)
-n, tot, paused, ents = table(); assert n == 4 and tot == 4, (n, tot)
+n, tot, paused, ents = table(); assert n == 7 and tot == 7, (n, tot)
 assert ents[0] == (0, 1, LR, 1000, 400, b'Knife'), ents[0]
 assert ents[1][0] == 1 and ents[1][5] == b'01d7' and ents[1][2] == LR + 4, ents[1]
 run(0, FUNCS[0][1], FUNCS[0][2], LR, 1100.0, 410.0)
-n, tot, paused, ents = table(); assert n == 4 and ents[0][1] == 2 and ents[0][3] == 1100 and ents[0][4] == 410, ents[0]      # same call site: hits++
-run(0, FUNCS[0][1], FUNCS[0][2], LR + 0x100, 1900.0, 400.0); assert table()[0] == 4                                  # text in the menu column: skipped
-run(1, FUNCS[1][1], FUNCS[1][2], LR + 0x104, 1900.0, 400.0); assert table()[0] == 5                                  # glyph at the same x: logged
-run(0, FUNCS[0][1], FUNCS[0][2], LR + 0x200, 1000.0, 100.0); assert table()[0] == 5                                  # top bar: skipped
-run(0, FUNCS[0][1], FUNCS[0][2], 0x5380100, 1000.0, 400.0); assert table()[0] == 5                                   # call from the patch cave (our own text): ignored
+n, tot, paused, ents = table(); assert n == 7 and ents[0][1] == 2 and ents[0][3] == 1100 and ents[0][4] == 410, ents[0]      # same call site: hits++
+run(0, FUNCS[0][1], FUNCS[0][2], LR + 0x100, 1900.0, 400.0); assert table()[0] == 7                                  # text in the menu column: skipped
+run(1, FUNCS[1][1], FUNCS[1][2], LR + 0x104, 1900.0, 400.0); assert table()[0] == 8                                  # glyph at the same x: logged
+run(0, FUNCS[0][1], FUNCS[0][2], LR + 0x200, 1000.0, 100.0); assert table()[0] == 8                                  # top bar: skipped
+run(0, FUNCS[0][1], FUNCS[0][2], 0x5380100, 1000.0, 400.0); assert table()[0] == 8                                   # call from the patch cave (our own text): ignored
 mu.mem_write(BASE + TRC + 8, struct.pack('<I', 0))                                                                   # trace_show() on the on-foot HUD clears `paused`
-run(0, FUNCS[0][1], FUNCS[0][2], LR + 0x400, 1000.0, 400.0); assert table()[0] == 5                                  # HUD again: nothing new
+run(0, FUNCS[0][1], FUNCS[0][2], LR + 0x400, 1000.0, 400.0); assert table()[0] == 8                                  # HUD again: nothing new
 run(0, FUNCS[0][1], FUNCS[0][2], LR + 0x300, 1900.0, 400.0, 0x120); n, tot, paused, ents = table(); assert (n, paused) == (0, 1), (n, paused)   # next pause: table starts empty
-print('ok: draw trace (%s): 4 hooks log call sites while the pause screen is open, arguments and displaced instruction preserved' % ('3.0.6' if V306 else '3.0.5'))
+print('ok: draw trace (%s): 7 hooks log call sites while the pause screen is open, arguments and displaced instruction preserved' % ('3.0.6' if V306 else '3.0.5'))

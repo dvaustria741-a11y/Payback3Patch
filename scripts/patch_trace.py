@@ -2,7 +2,7 @@
 """HUD draw trace (diagnostic, only when P3_TRACE=1, i.e. the workflow input hud_trace): tools/trace/trace.c, assets/trace.bin.
 usage: patch_trace.py split_config.arm64_v8a.apk   (after patch_menu.py: appends to its cave, before patch_licm.py)
 
-Entry hooks on the first instruction of the four HUD draw functions (text 0x22f308, glyph 0x24f004, scaled glyph 0x24b4a4, glyph 0x24f8b8; all start with a pre-index stp / str on sp, which is
+Entry hooks on the first instruction of seven draw functions (text 0x22f308, glyph 0x24f004, scaled glyph 0x24b4a4, glyph 0x24f8b8, rotated glyph 0x24f704, quad 0x251a98, 0x24c7cc; all start with a pre-index stp / str / sub on sp, which is
 position independent): the first word is replaced by `b trampK`; the trampoline logs the call (caller address, id / string, x, y), runs the displaced word and continues at function + 4.
 tools/hud/hud.c trace_show() prints the table (one line per call site) on screen while on foot. Used to find the code that draws the stars / ammo / weapon icon / money."""
 import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__))); from p3ver import A, F
@@ -11,8 +11,8 @@ HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import patch_menu as M
 from patch_menu import w, put
 
-FUNCS = [A(0x22f308), A(0x24f004), A(0x24b4a4), A(0x24f8b8)]      # kind 0..3
-GUARDS = {A(0x22f308): 0x6db63bef, A(0x24f004): 0xfc190fee, A(0x24b4a4): 0x6dba3bef, A(0x24f8b8): 0xfc1b0fec}
+FUNCS = [A(0x22f308), A(0x24f004), A(0x24b4a4), A(0x24f8b8), A(0x24f704), A(0x251a98), A(0x24c7cc)]      # kind 0..6
+GUARDS = {A(0x22f308): 0x6db63bef, A(0x24f004): 0xfc190fee, A(0x24b4a4): 0x6dba3bef, A(0x24f8b8): 0xfc1b0fec, A(0x24f704): 0xd101c3ff, A(0x251a98): 0xd10203ff, A(0x24c7cc): 0xd104c3ff}
 CAVE_LIMIT = 0x20000
 
 
