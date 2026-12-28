@@ -1,0 +1,42 @@
+{
+ "ENTER_L": {
+  "frames": 63,
+  "fps": 30,
+  "seconds": 2.1,
+  "door_root_offset_cm": [
+   -58.4,
+   57.3,
+   -61.0
+  ]
+ },
+ "ENTER_R": {
+  "frames": 47,
+  "fps": 30,
+  "seconds": 1.57,
+  "door_root_offset_cm": [
+   -31.1,
+   -87.4,
+   -52.4
+  ]
+ },
+ "EXIT_L": {
+  "frames": 51,
+  "fps": 30,
+  "seconds": 1.7,
+  "door_root_offset_cm": [
+   -67.3,
+   66.3,
+   -59.6
+  ]
+ },
+ "EXIT_R": {
+  "frames": 36,
+  "fps": 30,
+  "seconds": 1.2,
+  "door_root_offset_cm": [
+   -43.0,
+   -90.3,
+   -58.7
+  ]
+ }
+}
