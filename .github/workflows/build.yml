@@ -101,6 +101,7 @@ jobs:
           KEY_PASS: ${{ secrets.KEY_PASSWORD }}
           P3_NATIVE_RES: ${{ github.event.inputs.native_res == 'true' && '1' || '0' }}
           P3_TRACE: ${{ github.event.inputs.hud_trace == 'true' && '1' || '0' }}
+          P3_LAYOUT: ${{ github.event.inputs.hud_trace == 'true' && '0' || '1' }}
           P3_INDIRECT_FULL: ${{ github.event.inputs.indirect_full == 'true' && '1' || '0' }}
         run: |
           scripts/build.sh input/*.apks

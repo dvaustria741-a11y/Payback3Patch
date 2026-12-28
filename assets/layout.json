@@ -1,0 +1,13 @@
+{
+ "sym": {
+  "tramp1": 112,
+  "disp0": 104,
+  "disp1": 216,
+  "cfg_vaddr": 424,
+  "tramp0": 0,
+  "ret1": 220,
+  "ret0": 108
+ },
+ "size": 560,
+ "sha1": "1ae0a4577607e3e5c9df12f290b063bf36df3f50"
+}

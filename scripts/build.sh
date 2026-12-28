@@ -35,7 +35,7 @@ case " $SUPPORTED_VERSION_CODES " in *" $vcode "*) ;; *) echo "::error::versionC
 # A script missing from PORTED_306 below is skipped on 3.0.6 (none are at the moment); on 3.0.5 everything runs as before.
 SKIP_LIB_PATCHES=0; [ "$vcode" = "25" ] && SKIP_LIB_PATCHES=1
 # Scripts already ported to v3.0.6 (their 3.0.6 tables pass every guard on the real 3.0.6 libpayback3.so). Add a script here when it is ported.
-PORTED_306=" patch_fps.py patch_menu.py patch_radio.py patch_camera_btn.py patch_hud_images.py patch_radio_ui.py patch_jump.py patch_knife.py patch_minimap.py patch_helmet_shop.py patch_helmet.py patch_trace.py patch_glyphs.py patch_minimap_ring.py patch_anim.py patch_shaders.py patch_licm.py patch_fogskip.py patch_native_res.py patch_indirect_full.py patch_no_jitter.py "
+PORTED_306=" patch_fps.py patch_menu.py patch_radio.py patch_camera_btn.py patch_hud_images.py patch_radio_ui.py patch_jump.py patch_knife.py patch_minimap.py patch_helmet_shop.py patch_helmet.py patch_layout.py patch_trace.py patch_glyphs.py patch_minimap_ring.py patch_anim.py patch_shaders.py patch_licm.py patch_fogskip.py patch_native_res.py patch_indirect_full.py patch_no_jitter.py "
 py() { if [ "$SKIP_LIB_PATCHES" = "1" ] && [ "${PORTED_306#* $(basename "$1") }" = "$PORTED_306" ]; then echo "skip $(basename "$1") (v3.0.6 is not supported by this patch yet)"; else python3 "$@"; fi; }
 
 # patch_fps.py and patch_menu.py carry per-version site tables (v3.0.3 = 20, v3.0.4 = 22) and abort on any other lib.
@@ -157,6 +157,8 @@ py "$ROOT/scripts/patch_helmet_shop.py" "$WORK/stage/split_config.arm64_v8a.apk"
 # and after patch_menu.py (appends to the cave), before patch_licm.py. P3_HELMET=0 disables.
 py "$ROOT/scripts/patch_helmet.py" "$WORK/stage/split_config.arm64_v8a.apk"
 # HUD draw trace (diagnostic, off unless P3_TRACE=1 = workflow input hud_trace): entry hooks on the HUD draw functions + an on-screen table of the call sites, to find the code that draws the stars / ammo / money. After patch_menu.py (cave).
+# On-foot HUD layout (stars top-right, weapon / ammo / money cluster down): entry hooks on the text / glyph draw functions that offset the stock call sites (tools/layout/layout.c). After patch_menu.py (cave). P3_LAYOUT=0 disables (and use that with P3_TRACE=1: same hooks).
+py "$ROOT/scripts/patch_layout.py" "$WORK/stage/split_config.arm64_v8a.apk"
 py "$ROOT/scripts/patch_trace.py" "$WORK/stage/split_config.arm64_v8a.apk"
 
 
