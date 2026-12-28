@@ -10,7 +10,7 @@ Read from the real lib:
     relative to the seat and ending exactly on the straight-ahead frame (7.5).
 What this patch does:
   1. 0x1e8b38: the call goes through a small routine that makes the original attach call, then, if the character is now in a vehicle, remembers (CPU counter)
-     that it started entering and from which side (sign of ped+0x650 = seat x: < 0 left door, else right door). State: 64 x 16 bytes at .bss + 0x700, hashed by
+     that it started entering and from which side (sign of ped+0x650 = seat x: < 0 left door, else right door). State: 16 x 16 bytes at .bss + 0xf00 (the last 256 bytes of the zero page), hashed by
      the character pointer like the knife patch does.
   2. 0x1257f8 (builder, seated pose phase): for clip 10 with the extended 213 frames, the frame is chosen here. Normal: the steering frames 0..15 (same value as before).
      While an enter is running: ENTER segment frame = elapsed seconds * 30, and when it has finished the state is cleared and the steering frame takes over.
@@ -25,8 +25,9 @@ from patch_menu import b_, bl_, w, put
 LIB = M.LIB
 PHDR_NOTE = M.PHDR_NOTE
 CAVE = 0x5380000
-STATE = A(0x537de58) + 0x700            # .bss zero page of patch_menu (radio 0x400.., camera 0x580, knife 0x600..0x700)
-STATE_BYTES = 64 * 16
+STATE = A(0x537de58) + 0xF00            # .bss zero page of patch_menu: radio 0x400.., camera 0x580, knife 0x600..0x700, helmet 0x700, wheel 0x768, trace 0x8a8..0xe00, health/minimap 0xe00..0xea8; 0xf00..0x1000 is free
+STATE_BYTES = 16 * 16
+assert (STATE - A(0x537de58)) + STATE_BYTES <= M.MEMSZ_ADD, 'vehicle anim state outside the zero page'
 HOOK, HOOK_WORD, BACK, BACK_WORD = 0x1257f8, 0x1E202900, 0x1257FC, 0x1E220101    # fadd s0, s8, s0 / scvtf s1, w8
 ENTER_CALL, ENTER_WORD = 0x1E8B38, 0x9400010D                                    # bl 0x1e8f6c
 ATTACH = 0x1E8F6C
@@ -50,7 +51,7 @@ hook:
     str   d6, [sp, #32]
     ldr   x9, [sp, #{0x1E8 + 48}]
     eor   x12, x9, x9, lsr #6
-    ubfx  x12, x12, #4, #6
+    ubfx  x12, x12, #4, #4
     adrp  x13, #{page}
     add   x13, x13, #{lo}
     add   x13, x13, x12, lsl #4
@@ -118,7 +119,7 @@ enter:
     mov   w10, #1
     csel  w9, w10, w9, lt
     eor   x10, x19, x19, lsr #6
-    ubfx  x10, x10, #4, #6
+    ubfx  x10, x10, #4, #4
     adrp  x11, #{page}
     add   x11, x11, #{lo}
     add   x11, x11, x10, lsl #4
