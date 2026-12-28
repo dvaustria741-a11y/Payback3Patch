@@ -1,38 +1,46 @@
-/* HUD draw trace (diagnostic, built only when the workflow input hud_trace is ticked): finds which code draws which on-screen element.
+/* Draw trace (diagnostic, built only when the workflow input hud_trace is ticked): finds which code draws which on-screen element.
  * Entry hooks on the four draw functions (text 0x22f308, glyph 0x24f004, scaled glyph 0x24b4a4, glyph with 3 args 0x24f8b8): patch_trace.py replaces the first instruction of each
  * with `b trampK`; the trampoline saves the argument registers, calls trace_log(kind, caller address, x0..x3, s0..s3), restores them, runs the displaced first instruction and jumps to the
- * function + 4. trace_log keeps one entry per (kind, call site) for draws in the right part of the screen while on foot, in a table at TRC (tools/hud/hud.c trace_show() prints it).
+ * function + 4. trace_log keeps one entry per (kind, call site) for every draw made while the PAUSE SCREEN is open (map, pins, pin popup), in a table at TRC.
+ * The pause screen is recognised by its "Resume" text: the first "Resume" draw after the on-foot HUD was shown clears the table and sets `paused`; tools/hud/hud.c trace_show() prints the
+ * table (three columns) when the on-foot HUD is back and clears `paused`. Top bar (y < 16 % of the screen) and the right menu column (text at x > 75 %) are skipped, they are the same on every pause screen.
  * kind 0 text (string = x1, x/y = s0, s1), 1 glyph (id = w0, x/y = s0, s1), 2 scaled glyph (id = w0, x0 y0 x1 y1 = s0..s3), 3 glyph 0x24f8b8 (w0 = id, x/y = s0, s1). */
-typedef unsigned int u32; typedef unsigned long u64; typedef unsigned char u8;
+typedef unsigned int u32; typedef unsigned long u64; typedef unsigned char u8; typedef unsigned short u16;
 const volatile u32 cfg_vaddr = 0;
 #define A_RW 0x2ac5db8ul
 #define A_RH 0x2ac5dbcul
-#define IN_VEHICLE 0x537e3d8ul
 #define TRC 0x537e700ul
-#define NENT 24
-typedef struct { u32 kind, hits; u64 off; float x, y, x2, y2; char s[16]; } Ent;   /* 48 bytes */
-typedef struct { u32 n, tot; Ent e[NENT]; } Trc;                                     /* 1160 bytes */
+#define NENT 46
+typedef struct { u32 off; u16 hits; u8 kind, pad; short x, y, x2, y2; char s[12]; } Ent;   /* 28 bytes */
+typedef struct { u32 n, tot, paused, pad; Ent e[NENT]; } Trc;                          /* 1304 bytes, the free .bss range ends at TRC + 0x558 */
 static inline u64 base(void) { u64 p; __asm__("adr %0, cfg_vaddr" : "=r"(p)); return p - cfg_vaddr; }
 
 void trace_log(u32 kind, u64 lr, u64 a0, u64 a1, u64 a2, u64 a3, float s0, float s1, float s2, float s3) {
     u64 b = base(); float W = *(volatile float*)(b + A_RW), H = *(volatile float*)(b + A_RH);
     (void)a2; (void)a3;
-    if (!(W > 200.0f && H > 200.0f) || *(volatile u8*)(b + IN_VEHICLE)) return;
-    if (!(s0 >= W * 0.5f && s0 <= W * 1.2f && s1 >= -H * 0.1f && s1 <= H * 0.7f)) return;
+    if (!(W > 200.0f && H > 200.0f)) return;
     u64 off = lr - b;
     if (off >= 0x5380000ul) return;                  /* our own draws (the patch cave) */
-    Trc* t = (Trc*)(b + TRC); Ent* e = 0;
+    Trc* t = (Trc*)(b + TRC);
+    if (kind == 0) {
+        const char* p = (const char*)a1;
+        if ((u64)p > 0x10000 && p[0] == 'R' && p[1] == 'e' && p[2] == 's' && p[3] == 'u' && p[4] == 'm' && p[5] == 'e' && p[6] == 0 && !t->paused) { t->n = 0; t->tot = 0; t->paused = 1; }
+    }
+    if (!t->paused) return;
+    if (s1 < H * 0.16f || (kind == 0 && s0 > W * 0.75f)) return;
+    Ent* e = 0;
     t->tot++;
-    for (u32 i = 0; i < t->n && i < NENT; i++) if (t->e[i].kind == kind && t->e[i].off == off) { e = &t->e[i]; break; }
+    for (u32 i = 0; i < t->n && i < NENT; i++) if (t->e[i].kind == kind && t->e[i].off == (u32)off) { e = &t->e[i]; break; }
     if (!e) {
         if (t->n >= NENT) return;
-        e = &t->e[t->n]; e->kind = kind; e->off = off; e->hits = 0;
-        for (int k = 0; k < 16; k++) e->s[k] = 0;
-        if (kind == 0) { const char* p = (const char*)a1; if ((u64)p > 0x10000) for (int k = 0; k < 15 && p[k] >= 32 && p[k] < 127; k++) e->s[k] = p[k]; }
+        e = &t->e[t->n]; e->kind = (u8)kind; e->off = (u32)off; e->hits = 0;
+        for (int k = 0; k < 12; k++) e->s[k] = 0;
+        if (kind == 0) { const char* p = (const char*)a1; if ((u64)p > 0x10000) for (int k = 0; k < 11 && p[k] >= 32 && p[k] < 127; k++) e->s[k] = p[k]; }
         else { u32 id = (u32)a0; for (int k = 0; k < 4; k++) e->s[k] = "0123456789abcdef"[(id >> (12 - 4 * k)) & 15]; }
         t->n++;
     }
-    e->hits++; e->x = s0; e->y = s1; e->x2 = s2; e->y2 = s3;
+    if (e->hits < 65535) e->hits++;
+    e->x = (short)s0; e->y = (short)s1; e->x2 = (short)s2; e->y2 = (short)s3;
 }
 
 #define TRAMP(k) \

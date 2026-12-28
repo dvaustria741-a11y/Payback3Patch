@@ -18,7 +18,7 @@ on:
         description: "Crash hunting: release that receives the signed .apks (default latest-build). Use a different tag per variant so builds do not overwrite each other"
         default: latest-build
       hud_trace:
-        description: "Diagnostic: HUD draw trace (yellow lines on screen on foot: which code draws each HUD element). Use out_tag trace"
+        description: "Diagnostic: draw trace of the PAUSE screen (open the pause map, tap a pin, Resume: yellow lines on screen show which code draws each icon / text). Use out_tag trace"
         type: boolean
         default: false
       merge_single_apk:

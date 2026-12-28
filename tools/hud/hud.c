@@ -224,23 +224,23 @@ static void wheel(Env* e) {
     }
 }
 
-/* ---- HUD draw trace readout (diagnostic; the table at TRC is only filled by a build with P3_TRACE=1, tools/trace/trace.c) ---- */
+/* ---- draw trace readout (diagnostic; the table at TRC is only filled by a build with P3_TRACE=1, tools/trace/trace.c: draws made while the pause screen is open) ---- */
 #define TRC 0x537e700ul
-typedef struct { u32 kind, hits; u64 off; float x, y, x2, y2; char s[16]; } TEnt;
-typedef struct { u32 n, tot; TEnt e[24]; } TTrc;
+typedef struct { u32 off; unsigned short hits; unsigned char kind, pad; short x, y, x2, y2; char s[12]; } TEnt;
+typedef struct { u32 n, tot, paused, pad; TEnt e[46]; } TTrc;
 static int hexs(char* o, u64 v) { int n = 0, k = 0; char t[16]; if (!v) t[n++] = '0'; while (v) { t[n++] = "0123456789abcdef"[v & 15]; v >>= 4; } while (n) o[k++] = t[--n]; return k; }
 static void trace_show(u64 b) {
     TTrc* t = (TTrc*)(b + TRC); u32 n = t->n;
     float W = *(volatile float*)(b + A_RW), H = *(volatile float*)(b + A_RH);
-    if (!n || n > 24 || !(W > 200.0f && H > 200.0f) || *(volatile u8*)(b + IN_VEHICLE)) return;
+    t->paused = 0;                                   /* the on-foot HUD is drawn again: the pause screen is closed, the next "Resume" starts a new table */
+    if (!n || n > 46 || !(W > 200.0f && H > 200.0f)) return;
     for (u32 i = 0; i < n; i++) {
         const TEnt* e = &t->e[i]; char buf[64]; int k = 0;
         buf[k++] = "TGSF"[e->kind & 3]; buf[k++] = ' '; k += hexs(buf + k, e->off); buf[k++] = ' ';
         k += itoa_(buf + k, (int)e->x); buf[k++] = ','; k += itoa_(buf + k, (int)e->y);
-        if (e->kind == 2) { buf[k++] = '-'; k += itoa_(buf + k, (int)e->x2); buf[k++] = ','; k += itoa_(buf + k, (int)e->y2); }
-        buf[k++] = ' '; for (int j = 0; j < 15 && e->s[j]; j++) buf[k++] = e->s[j];
+        buf[k++] = ' '; for (int j = 0; j < 11 && e->s[j]; j++) buf[k++] = e->s[j];
         buf[k++] = ' '; buf[k++] = 'x'; k += itoa_(buf + k, (int)e->hits); buf[k] = 0;
-        float x = i < 12 ? W * 0.03f : W * 0.40f, y = H * 0.30f + (float)(i % 12) * H * 0.034f;
+        float x = W * (0.02f + 0.325f * (float)(i / 16)), y = H * 0.12f + (float)(i % 16) * H * 0.034f;
         ((text_t)(b + TEXT_FN))(0, buf, 0xff00ffffu, 0, x, y);
     }
 }
