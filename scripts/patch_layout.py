@@ -12,6 +12,8 @@ from patch_menu import w, put
 
 FUNCS = [A(0x22f308), A(0x24f004)]      # kind 0 text, 1 glyph
 GUARDS = {A(0x22f308): 0x6db63bef, A(0x24f004): 0xfc190fee}
+GLYPHSC = A(0x24b4a4)
+SKIP_TBNZ, SKIP_BNE, SLOT_CONT, LOOP_HEAD = A(0x20e304), A(0x20e334), A(0x20e330), A(0x20e2c0)   # stock weapon slot loop: hit test, `cmp w24, w19; b.ne` (not the held weapon), draw, loop head
 CAVE_LIMIT = 0x20000
 
 
@@ -37,9 +39,14 @@ def patch_so(data):
         assert not (w(d, fn) >> 24) & 0x1f == 0x10 and (w(d, fn) >> 26) not in (5, 0x25), 'first instruction is PC-relative'
         struct.pack_into('<I', code, sym['disp%d' % k], w(d, fn))                         # displaced first instruction
         struct.pack_into('<I', code, sym['ret%d' % k], b_(at + sym['ret%d' % k], fn + 4))   # back into the function
+    for k in range(len(FUNCS)): struct.pack_into('<I', code, sym['sc%d' % k], b_(at + sym['sc%d' % k], GLYPHSC))   # redirect: tail call into the scaled glyph draw
     d += code
     struct.pack_into('<QQ', d, M.PHDR_NOTE + 32, size + len(code), size + len(code))
     for k, fn in enumerate(FUNCS): put(d, fn, b_(fn, at + sym['tramp%d' % k]))
+    # only the held weapon slot is drawn and tapped: the tap test is skipped (tbnz w8, #0 -> b), a slot that is not the held weapon goes straight to the loop head (b.ne -> loop head)
+    assert (w(d, SKIP_TBNZ) & 0xfff8001f) == 0x37000008 and (w(d, SKIP_BNE) & 0xff00001f) == 0x54000001, 'weapon slot loop code differs'
+    put(d, SKIP_TBNZ, b_(SKIP_TBNZ, SLOT_CONT))
+    put(d, SKIP_BNE, 0x54000001 | ((((LOOP_HEAD - SKIP_BNE) >> 2) & 0x7ffff) << 5))
     return bytes(d)
 
 
