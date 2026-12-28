@@ -162,6 +162,7 @@ def patch_so(data):
     base = CAVE + filesz
     assert base % 16 == 0
     code, L = assemble(base)
+    code += b'\0' * (-len(code) % 16)     # the next patch appends to the cave and asserts 16-byte alignment
     assert filesz + len(code) <= 0x3000 + 0x2000 + 0x4000, 'cave too large'
     d += code
     struct.pack_into('<QQ', d, PHDR_NOTE + 32, filesz + len(code), filesz + len(code))
