@@ -9,7 +9,7 @@ subprocess.check_call([sys.executable, '-m', 'ziglang', 'cc', '-target', 'aarch6
 subprocess.check_call([sys.executable, '-m', 'ziglang', 'objcopy', '-O', 'binary', elf, raw])
 sym = {s.name: s['st_value'] for s in ELFFile(open(elf, 'rb')).get_section_by_name('.symtab').iter_symbols() if s.name.startswith(('cfg_', 'hook_'))}
 d = open(raw, 'rb').read(); d += b'\0' * (-len(d) % 16)
-assert sym['hook_hud'] == 0 and set(sym) == {'cfg_vaddr', 'cfg_next_hud', 'cfg_next_tick', 'hook_hud', 'hook_tick'}, sym
+assert sym['hook_hud'] == 0 and set(sym) == {'cfg_vaddr', 'cfg_next_hud', 'cfg_next_tick', 'cfg_next_anim', 'hook_hud', 'hook_tick', 'hook_anim'}, sym
 open(A + '/helmet.bin', 'wb').write(d)
 json.dump(dict(sym=sym, size=len(d), sha1=hashlib.sha1(d).hexdigest()), open(A + '/helmet.json', 'w'), indent=1)
 print('helmet.bin', len(d), 'bytes', sym)

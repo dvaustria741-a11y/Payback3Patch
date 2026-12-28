@@ -1,7 +1,15 @@
 #!/usr/bin/env python3
 """Unicorn test of tools/helmet/helmet.c on the real patched lib (after the whole patch chain). usage: test_helmet.py <patched split_config.arm64_v8a.apk>
 Stubs: previous hooks / TEXT / CLICK / GLYPH draw are `ret`, glyph width and height return 16.0. Checks: tap toggles, health loss is partly given back, off when the in-vehicle flag is clear."""
-import json, os, struct, sys, zipfile
+import struct, zipfile
+import json, os, re, sys
+if os.environ.get('P3_VCODE') == '25' and not os.environ.get('_P3_MAPPED'):
+    # v3.0.6: run this very test with every 3.0.5 address literal replaced by its 3.0.6 value (tools/port/map306.json + sites306.json), like tools/port/build306.py does for the blobs
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'port')
+    M = {int(k, 16): int(v[0], 16) for k, v in json.load(open(os.path.join(root, 'map306.json'))).items() if v[0]}
+    M.update({int(k, 16): int(v, 16) for k, v in json.load(open(os.path.join(root, 'sites306.json'))).items()})
+    src = re.sub(r'0x([0-9a-fA-F]{6,8})(?![0-9a-fA-F])', lambda m: '0x%x' % M.get(int(m.group(1), 16), int(m.group(1), 16)), open(__file__).read())
+    os.environ['_P3_MAPPED'] = '1'; exec(compile(src, __file__, 'exec'), {'__name__': '__main__', '__file__': __file__}); sys.exit(0)
 from unicorn import *
 from unicorn.arm64_const import *
 H = os.path.dirname(os.path.abspath(__file__)); A = os.path.join(H, '..', '..', 'assets')
@@ -35,6 +43,11 @@ def wr32(a, v): mu.mem_write(BASE + a, struct.pack('<I', v))
 blob_base = hud
 cfg = blob_base + sym['cfg_next_hud']; assert struct.unpack('<I', bytes(mu.mem_read(BASE + cfg, 4)))[0] >= cave
 wr32(cfg, STUB); wr32(blob_base + sym['cfg_next_tick'], STUB)
+mu.mem_write(BASE + STUB + 8, struct.pack('<II', 0x52800000, 0xd65f03c0))      # mov w0,#0 ; ret : the real moving-jump builder says 'no'
+assert struct.unpack('<I', bytes(mu.mem_read(BASE + blob_base + sym['cfg_next_anim'], 4)))[0] == 0x364adc, 'cfg_next_anim'
+wr32(blob_base + sym['cfg_next_anim'], STUB + 8)
+anim = blob_base + sym['hook_anim']
+assert tgt(0x127314) == anim, 'anim site not hooked'
 mu.mem_write(BASE + 0x3513bc, struct.pack('<II', 0x52801780, 0xd65f03c0)); mu.mem_write(BASE + 0x35181c, struct.pack('<II', 0x528001a0, 0xd65f03c0))   # diag build: seat = 0xbc, clip = 13
 for fn in (0x22f308, 0x1caa50, 0x24f004): mu.mem_write(BASE + fn, struct.pack('<I', 0xd65f03c0))
 for fn in (0x24f6b4, 0x24f6d8): mu.mem_write(BASE + fn, struct.pack('<II', 0x1e261000, 0xd65f03c0))   # fmov s0,#16.0 ; ret   (glyph width / height stubs)
@@ -51,11 +64,12 @@ mu.mem_write(HEAP + 0x2000 + 0x18, struct.pack('<Q', HEAP + 0x3000))   # veh+0x1
 mu.mem_write(HEAP + 0x3000 + 0x4a0, b'\x07'); mu.mem_write(HEAP + 0x3000 + 0x4b6, b'\x01'); mu.mem_write(HEAP + 0x3000 + 0x41, b'\x00')
 mu.mem_write(BASE + 0x2faed38 + 6 * 8, struct.pack('<Q', HEAP + 0x2000))
 mu.mem_write(ped + 0x18, struct.pack('<Q', HEAP + 0x4000)); mu.mem_write(HEAP + 0x4000 + 0x41, b'\x01')   # ped type byte 1
-drive = lambda v: mu.mem_write(BASE + 0x537e3d8, bytes([v]))
+def drive(v):          # 1 = riding (the player entry's c0 is the vehicle's pool slot 6), 0 = on foot (c0 is the ped's slot 5)
+    mu.mem_write(BASE + 0x537e3d8, bytes([v])); mu.mem_write(BASE + ent + 0xc0, struct.pack('<H', 6 if v else 5))
 # on foot first: the hook learns the ped object id (c0 = 5), then the player is driving and c0 points at the vehicle (object 6)
-mu.mem_write(BASE + ent + 0xc0, struct.pack('<H', 5)); drive(0)
+drive(0)
 
-PIPE = bytearray()
+PIPE = bytearray(); NOW = [1000]   # ms, advanced by the test
 def intr(uc, no, ud):
     n = uc.reg_read(UC_ARM64_REG_X8); a0, a1, a2 = (uc.reg_read(UC_ARM64_REG_X0 + i) for i in range(3))
     r = 0
@@ -63,6 +77,8 @@ def intr(uc, no, ud):
     elif n == 64:
         try: PIPE.extend(uc.mem_read(a1, a2)); r = a2
         except UcError: r = (-14) & 0xffffffffffffffff
+    elif n == 113:
+        uc.mem_write(a1, struct.pack('<qq', NOW[0] // 1000, (NOW[0] % 1000) * 1000000))
     elif n == 63:
         k = bytes(PIPE[:a2]); del PIPE[:a2]; uc.mem_write(a1, k); r = len(k)
     else: raise AssertionError('syscall %d' % n)
@@ -80,7 +96,7 @@ on = lambda: struct.unpack('<I', bytes(mu.mem_read(BASE + 0x537e558, 4)))[0]
 hp = lambda: struct.unpack('<h', bytes(mu.mem_read(ped + 0x600, 2)))[0]
 VEH = HEAP + 0x2000
 call(hud, VEH, 0); assert on() == 0
-mu.mem_write(BASE + ent + 0xc0, struct.pack('<H', 6)); drive(1)
+drive(1)
 # tap on the button: x = 2000*0.9488 = 1897, y = 1000*0.343 = 343, size 16 x 16 (stub)
 wi(0x5d6570, 1900); wi(0x5d6574, 350); call(hud, VEH, 0); assert on() == 1, on(); assert struct.unpack('<i', bytes(mu.mem_read(BASE + 0x5d6570, 4)))[0] == -1
 call(hud, VEH, 0); assert hp() == 100
@@ -97,4 +113,29 @@ drive(0); wi(0x5d6570, 1900); wi(0x5d6574, 350); call(hud, VEH, 0); assert on() 
 # a car (type info +0x4a0 == 0) gets no button and no helmet
 mu.mem_write(HEAP + 0x3000 + 0x4a0, b'\x00'); drive(1); wi(0x5d6570, 1900); wi(0x5d6574, 350); call(hud, VEH, 0); assert on() == 0
 mu.mem_write(HEAP + 0x3000 + 0x4a0, b'\x07'); call(hud, VEH, 0); assert on() == 1      # the tap toggles again on a bike
+# put-on animation: the player's ped learned on foot is HEAP+0x1000; seat clip (type info +0x4a2) 27 = first block
+fl = lambda a: struct.unpack('<f', bytes(mu.mem_read(a, 4)))[0]
+PH, WT = HEAP + 0x5000, HEAP + 0x5004
+def anim_call(ped_ptr):
+    mu.mem_write(PH, struct.pack('<ff', -1.0, -1.0)); return call(anim, ped_ptr, PH, WT) & 0xff
+mu.mem_write(HEAP + 0x3000 + 0x4a2, b'\x1b')                       # seat clip 27
+drive(1); wi(0x5d6570, -1); wi(0x5d6574, -1); NOW[0] = 5000
+mu.mem_write(ped + 0x600, struct.pack('<h', 100)); call(hud, VEH, 0)       # helmet is on from the last tap: switch off first
+wi(0x5d6570, 1900); wi(0x5d6574, 350); call(hud, VEH, 0)                   # tap: toggles, starts the animation (on -> off here)
+assert anim_call(ped) == 1 and fl(WT) == 1.0, 'animation did not start'
+ph0 = fl(PH); NOW[0] = 5000 + 450; assert anim_call(ped) == 1; ph1 = fl(PH)
+# taking it off plays the block backwards: phase falls from the last frame of block 0 towards its first frame (9 + 23 = 32 -> 9)
+assert abs(ph0 - (9 + 23) / 8) < 0.01 and abs(ph1 - (9 + 23 / 2) / 8) < 0.1 and ph1 < ph0, (ph0, ph1)
+assert anim_call(HEAP + 0x6000) == 0                                       # another ped: the real builder (stub says no)
+NOW[0] = 5000 + 950; assert anim_call(ped) == 0                            # finished
+# put it on again: forwards, from frame 9
+wi(0x5d6570, 1900); wi(0x5d6574, 350); call(hud, VEH, 0); assert on() == 1
+NOW[0] = 7000; call(hud, VEH, 0); wi(0x5d6570, -1); wi(0x5d6574, -1)
+wi(0x5d6570, 1900); wi(0x5d6574, 350); call(hud, VEH, 0); wi(0x5d6570, 1900); wi(0x5d6574, 350)
+# other bikes (clip not 27 / 28) get no animation; leaving the bike cancels it
+mu.mem_write(HEAP + 0x3000 + 0x4a2, b'\x0d'); NOW[0] = 9000; call(hud, VEH, 0)
+assert anim_call(ped) == 0
+mu.mem_write(HEAP + 0x3000 + 0x4a2, b'\x1c'); wi(0x5d6570, 1900); wi(0x5d6574, 350); call(hud, VEH, 0)
+assert anim_call(ped) == 1 and 33 / 8 - 0.01 <= fl(PH) <= (33 + 23) / 8 + 0.01, fl(PH)      # clip 28 = second block
+drive(0); call(hud, VEH, 0); assert anim_call(ped) == 0                    # off the bike: animation cancelled
 print('helmet test OK')

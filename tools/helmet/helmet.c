@@ -4,12 +4,15 @@
  *              gives back part of the health lost while the helmet is on, and prints a probe line (vehicle type bytes) so the bike rule can be read from a device.
  *   hook_tick  0x329ea4  frame loop: runs the previous hook, switches the helmet off when the local ped is no longer driving.
  * Driving = the player entry has a vehicle id (+0xc2 != 0xffff) whose object is a vehicle (type byte 0), see local_ped. All ped/vehicle reads are fault-safe (pipe + EFAULT, like tools/hud/hud.c).
+ *   hook_anim  0x127314  the anim builder's moving-jump layer call `bl 0x364adc(ped, float* phase, float* weight)`: while the put-on / take-off animation of the local rider runs it returns true
+ *              with weight 1 (clears the other layers) and phase = frame/8 of slot 35 (assets/helmet_anim.bin, tools/anim/make_puton.py: frames 9.. = one block of AN_NF frames per seat clip);
+ *              otherwise it calls the real builder. Phase = frame/8 holds for any frame count (the game divides by the clip duration (n-1)/8).
  * Game data (lib-relative, all read from the lib): TX/TY tap 0x5d6570/74 (-1 none), RW/RH render size 0x2ac5db8/bc, pause byte 0x2f54645, TEXT 0x22f308, MEAS 0x22eb58,
  *   CLICK 0x1caa50 (0x20, 0xac44), local ped: slot 0x2faeb70, table 0x2fb2d40 (256 byte entries, u16 id at +0xc2, or +0xc0 when +0xc2 is 0xffff), pointers 0x2faed38,
  *   ped health i16 at +0x600, vehicle+0x18 = type info.
  * State (patch_menu zero page + 0x700): u32 on, i32 last health, u64 ped. Not tested in game. */
-typedef unsigned int u32; typedef int i32; typedef unsigned long u64; typedef unsigned short u16; typedef unsigned char u8; typedef short i16;
-const volatile u32 cfg_vaddr = 0, cfg_next_hud = 0, cfg_next_tick = 0;
+typedef unsigned int u32; typedef int i32; typedef unsigned long u64; typedef unsigned short u16; typedef unsigned char u8; typedef short i16; typedef long i64;
+const volatile u32 cfg_vaddr = 0, cfg_next_hud = 0, cfg_next_tick = 0, cfg_next_anim = 0;
 #define A_RW 0x2ac5db8ul
 #define A_RH 0x2ac5dbcul
 #define A_TX 0x5d6570ul
@@ -30,17 +33,22 @@ const volatile u32 cfg_vaddr = 0, cfg_next_hud = 0, cfg_next_tick = 0;
 #define PEDTAB 0x2fb2d40ul
 #define PEDS 0x2faed38ul
 #define HP_OFF 0x600
+#define AN_NF 24          /* frames per put-on block, must match tools/anim/make_puton.py NF */
+#define AN_FIRST 9        /* first frame of the first block (the 9 moving-jump frames come first) */
+#define AN_MS 900         /* length of the animation, ms */
 #define GIVE_NUM 1   /* gives back 1/4 of each loss (was 2/5, too strong) */
 #define GIVE_DEN 4
-typedef struct { u32 on; i32 last; u64 ped; i32 rfd, wfd; u32 pedid; } State;   /* pedid = (ped object id seen on foot) + 1, 0 = unknown */   /* rfd/wfd = pipe fds + 1 (0 = not created) */
+typedef struct { u32 on; i32 last; u64 ped; i32 rfd, wfd; u32 pedid; i32 an_dir, an_blk; u64 an_ped, an_t0; } State;   /* pedid = (ped object id seen on foot) + 1, 0 = unknown */   /* rfd/wfd = pipe fds + 1 (0 = not created) */
 typedef void (*text_t)(i32, const char*, u32, i32, float, float);
 typedef void (*glyph_t)(u32, u32, float, float);   /* 0x24f004(id, abgr colour, x, y), as in tools/camera_btn/camera_btn.S */
 typedef float (*gdim_t)(u32);                       /* 0x24f6b4 glyph width / 0x24f6d8 glyph height */
 typedef void (*click_t)(u32, u32);
 typedef int (*hud_t)(void*, void*);
 typedef int (*tick_t)(void);
+typedef u32 (*anim_t)(void*, float*, float*);
 int hook_hud(void* veh, void* a1);
 int hook_tick(void);
+u32 hook_anim(void* ped, float* ph, float* wt);
 static u64 base(void) { u64 p; __asm__("adr %0, cfg_vaddr" : "=r"(p)); return p - cfg_vaddr; }
 static u32 col(u32 a, u32 r, u32 g, u32 b) { return (a << 24) | (b << 16) | (g << 8) | r; }   /* text colour byte order measured in game (cfg_swapt default 1 in radio_ui.c) */
 
@@ -49,6 +57,7 @@ static long sys(long n, long a, long b, long c, long d) {
     __asm__ volatile("svc 0" : "+r"(x0) : "r"(x8), "r"(x1), "r"(x2), "r"(x3) : "memory", "cc");
     return x0;
 }
+static u64 now_ms(void) { long ts[2] = {0, 0}; sys(113, 1, (long)ts, 0, 0); return (u64)ts[0] * 1000 + (u64)ts[1] / 1000000; }   /* clock_gettime(CLOCK_MONOTONIC) */
 /* Fault-safe read: the kernel copies the bytes into a non-blocking pipe, a bad address gives EFAULT instead of a crash. */
 static int safe_read(volatile State* s, const void* src, void* dst, long n) {
     if (!s->rfd || !s->wfd) {
@@ -130,23 +139,30 @@ int __attribute__((section(".text.first"), noinline, used)) hook_hud(void* v0, v
         }
     }
 #endif
-    if (!flag) { s->on = 0; s->ped = 0; if (c0 != 0xffff && o0) s->pedid = c0 + 1; return r; }
+    if (!flag) { s->on = 0; s->ped = 0; s->an_ped = 0; if (c0 != 0xffff && o0) s->pedid = c0 + 1; return r; }
     /* bike test, measured in game: the vehicle's type info (object +0x18) has byte +0x41 == 0 (a vehicle; peds have 1) and byte +0x4a0 == 7 on both bikes (police, sport), 0 on a car */
+    int seatclip = 0;     /* the driver's seat clip of this vehicle = byte +0x4a2 of its type info (see 0x35181c; 27 = police bike, 15 / 9 = cars) */
     {
-        u64 ti = 0; u8 kind = 1, cls = 0;
+        u64 ti = 0; u8 kind = 1, cls = 0, sc = 0;
         int bike = o0 && safe_read(s, (const void*)(o0 + 0x18), &ti, 8) && ti >= 0x10000
                    && safe_read(s, (const void*)(ti + 0x41), &kind, 1) && kind == 0
                    && safe_read(s, (const void*)(ti + 0x4a0), &cls, 1) && cls == 7;
-        if (!bike) { s->on = 0; s->ped = 0; return r; }      /* the button exists only on a bike */
+        if (!bike) { s->on = 0; s->ped = 0; s->an_ped = 0; return r; }      /* the button exists only on a bike */
+        if (safe_read(s, (const void*)(ti + 0x4a2), &sc, 1)) seatclip = sc;
     }
     float x = W * 0.9425f, y = H * 0.343f;   /* right column, directly under the money; same x as the Camera button */
     float w = ((gdim_t)(b + GW_FN))(HELMET_GLYPH), h = ((gdim_t)(b + GH_FN))(HELMET_GLYPH);
     if (!(w > 1.0f && h > 1.0f)) { w = 100.0f; h = 100.0f; }
+    /* the player's own ped (its object id was seen on foot; c0 is the vehicle's slot while driving); unknown when the game was loaded inside a vehicle */
+    u64 p = s->pedid ? obj_of(b, s, s->pedid - 1) : 0;
     i32 tx = *(volatile i32*)(b + A_TX);
     if (tx >= 0) {
         float fx = (float)tx, fy = (float)*(volatile i32*)(b + A_TY);
         if (fx >= x && fx <= x + w && fy >= y && fy <= y + h) {
             s->on = !s->on; s->ped = 0;
+            if (p && (seatclip == 27 || seatclip == 28)) {     /* hands to the head and back (backwards when taking it off); other bikes: no animation */
+                s->an_blk = seatclip == 27 ? 0 : 1; s->an_dir = s->on ? 1 : -1; s->an_ped = p; s->an_t0 = now_ms();
+            }
             ((click_t)(b + CLICK_FN))(0x20, 0xac44);
             *(volatile i32*)(b + A_TX) = -1;
         }
@@ -155,8 +171,7 @@ int __attribute__((section(".text.first"), noinline, used)) hook_hud(void* v0, v
     u32 c = s->on ? col(255, 90, 230, 90) : col(255, 255, 255, 255);
     glyph(HELMET_GLYPH, c, x, y);
     if (s->on) glyph(HELMET_GLYPH, c, x, y);
-    /* damage give-back on the player's own ped: its object id was seen on foot (c0 is the vehicle's slot while driving); unknown when the game was loaded inside a vehicle */
-    u64 p = s->pedid ? obj_of(b, s, s->pedid - 1) : 0;
+    /* damage give-back on the player's own ped */
     if (s->on && p) {
         volatile i16* hp = (volatile i16*)(p + HP_OFF);
         i16 hs = 0;
@@ -175,6 +190,22 @@ int __attribute__((section(".text.first"), noinline, used)) hook_hud(void* v0, v
         }
     } else s->ped = 0;
     return r;
+}
+
+u32 __attribute__((noinline, used)) hook_anim(void* ped, float* ph, float* wt) {
+    u64 b = base(); volatile State* s = (volatile State*)(b + ST);
+    if (s->an_ped && (u64)ped == s->an_ped) {
+        i64 dt = (i64)(now_ms() - s->an_t0);
+        if (dt >= 0 && dt < AN_MS) {
+            float u = (float)dt / (float)AN_MS;
+            if (s->an_dir < 0) u = 1.0f - u;
+            *wt = 1.0f;                                                     /* > 0.9999: replaces every other layer (the seat pose is inside the block) */
+            *ph = ((float)(AN_FIRST + s->an_blk * AN_NF) + u * (float)(AN_NF - 1)) * 0.125f;
+            return 1;
+        }
+        s->an_ped = 0;
+    }
+    return ((anim_t)(b + cfg_next_anim))(ped, ph, wt);
 }
 
 int __attribute__((noinline, used)) hook_tick(void) {

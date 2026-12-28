@@ -9,7 +9,7 @@ File format (ObjCharacter Anim{Male,Female}.dat; read from libpayback3.so loader
 Male : the mod's file is used as is.
 Female: stock female header + stock female clips, with the clips the mod customised (CUSTOM) replaced by the male
         mod's. Same 33-bone hierarchy and bind rotations, so they decode onto the female skeleton.
-P3_ANIM=0 disables everything; P3_ANIM_FEMALE=0 leaves the female file stock; P3_ANIM_FEMALE_CLIPS="1,2,3,4,6,29" overrides.
+P3_ANIM=0 disables everything; P3_HELMET_ANIM=0 keeps slot 35 as the plain moving-jump clip (the helmet patch must then run with P3_HELMET_ANIM=0 too); P3_ANIM_FEMALE=0 leaves the female file stock; P3_ANIM_FEMALE_CLIPS="1,2,3,4,6,29" overrides.
 P3_JUMP=1 swaps in the custom sprint-pose jump (clip 29); default is the stock jump (it looked like running when standing).
 Knife (assets/knife.bin, built by tools/anim/make_attacks.py): clip 50 (held-weapon state 0 = knife) gets 4 attacks of 30 frames on male and female;
 scripts/patch_knife.py plays one per attack and leaves the arms stock when idle. P3_KNIFE=0 disables.
@@ -23,6 +23,7 @@ CLIPS = 59
 JUMP = os.environ.get('P3_JUMP', '0') == '1'   # clip 29 = the game's jump clip; replaced by assets/jump29.bin
 CUSTOM = [int(x) for x in os.environ.get('P3_ANIM_FEMALE_CLIPS', '1,2,3,4,6,29' if JUMP else '1,2,3,4,6').split(',') if x.strip()]
 RUNJUMP = os.environ.get('P3_RUNJUMP', '1') != '0'
+HANIM = os.environ.get('P3_HELMET_ANIM', '1') != '0'   # slot 35 = 9 moving-jump frames + the helmet put-on blocks (tools/anim/make_puton.py, hooked by tools/helmet/helmet.c via scripts/patch_helmet.py)
 KNIFE = os.environ.get('P3_KNIFE', '1') != '0'
 KNIFE_FRAMES = {50: 29}   # stock frame counts of the knife slots in v3.0.4; anything else = different build, do not touch
 RUN_CLIP = int(os.environ.get('P3_RUN_JUMP_CLIP', '35'))   # slot that holds the GTA V style moving-jump clip (patch_jump.py picks it). NOT 10-28: those are the seated vehicle poses (slot 10 is the car seat, the passenger played the jump when it was overwritten). NOT 56-58: those are the per-weapon-state clips (57 = assault rifle fire layer), overwriting them glitched shooting
@@ -73,7 +74,8 @@ def main(apk):
         mod_raw = pack(male_raw, mod)
         print('patch_anim: custom jump (clip 29) applied')
     if RUNJUMP and not JUMP:
-        run = open(os.path.join(HERE, '..', 'assets', 'jump_run.bin'), 'rb').read()
+        HELM = HANIM and RUN_CLIP == 35
+        run = open(os.path.join(HERE, '..', 'assets', 'helmet_anim.bin' if HELM else 'jump_run.bin'), 'rb').read()
         assert RUN_CLIP not in range(56, 59) and RUN_CLIP != 29 and not 10 <= RUN_CLIP <= 28, 'slot %d is used by weapon/jump logic' % RUN_CLIP
         o, sz, f, r = cm[RUN_CLIP]
         nf = struct.unpack('<H', run[:2])[0]
@@ -82,7 +84,7 @@ def main(apk):
         cm = clips(mod)
         if RUN_CLIP not in CUSTOM: CUSTOM.append(RUN_CLIP)
         mod_raw = pack(male_raw, mod)
-        print('patch_anim: moving-jump clip written to slot %d' % RUN_CLIP)
+        print('patch_anim: moving-jump clip %swritten to slot %d' % ('(+ helmet put-on frames) ' if HELM else '', RUN_CLIP))
     if KNIFE:
         blob = open(os.path.join(HERE, '..', 'assets', 'knife.bin'), 'rb').read()
         n, p = blob[0], 1
