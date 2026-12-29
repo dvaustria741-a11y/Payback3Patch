@@ -38,7 +38,7 @@ const volatile u32 cfg_vaddr = 0, cfg_next_hud = 0, cfg_next_tick = 0, cfg_next_
 #define AN_MS 900         /* length of the animation, ms */
 #define GIVE_NUM 1   /* gives back 1/4 of each loss (was 2/5, too strong) */
 #define GIVE_DEN 4
-typedef struct { u32 on; i32 last; u64 ped; i32 rfd, wfd; u32 pedid; i32 an_dir, an_blk; u64 an_ped, an_t0; u32 scan_id; u64 veh, rider; u32 dbg_calls, dbg_hits; u64 dbg_ped[3]; } State;   /* pedid = (ped object id seen on foot) + 1, 0 = unknown */   /* rfd/wfd = pipe fds + 1 (0 = not created) */
+typedef struct { u32 on; i32 last; u64 ped; i32 rfd, wfd; u32 pedid; i32 an_dir, an_blk; u64 an_ped, an_t0; u32 scan_id; u64 veh, rider; u32 dbg_pos, dbg_c1, dbg_c648, dbg_fid, dbg_rc1, dbg_rc648, dbg_rfid; u64 dbg_fq, dbg_rfq; u32 dbg_calls, dbg_hits; u64 dbg_ped[3]; } State;   /* pedid = (ped object id seen on foot) + 1, 0 = unknown */   /* rfd/wfd = pipe fds + 1 (0 = not created) */
 typedef void (*text_t)(i32, const char*, u32, i32, float, float);
 typedef void (*glyph_t)(u32, u32, float, float);   /* 0x24f004(id, abgr colour, x, y), as in tools/camera_btn/camera_btn.S */
 typedef float (*gdim_t)(u32);                       /* 0x24f6b4 glyph width / 0x24f6d8 glyph height */
@@ -138,7 +138,7 @@ int __attribute__((section(".text.first"), noinline, used)) hook_hud(void* v0, v
 #if HELMET_DIAG
     /* ---- diagnostic lines (yellow, left, under the health bar): read them in a screenshot on foot / in a car / on a bike ---- */
     {
-        char buf[64]; int k; float dy = H * 0.038f, yy = H * 0.47f, dx = W * 0.03f; u32 yc = col(255, 255, 200, 60);
+        char buf[64]; int k; float dy = H * 0.033f, yy = H * 0.47f, dx = W * 0.03f; u32 yc = col(255, 255, 200, 60);
         k = 0; k += put(buf + k, 'F', flag); k += put(buf + k, 'S', slot); k += put(buf + k, 'A', (int)c0); k += put(buf + k, 'B', (int)c2); buf[k] = 0;
         text(0, buf, yc, 0, dx, yy);
         /* model data of the object the player entry points at (vehicle while driving): type info pointer and its bytes, no alignment test */
@@ -160,6 +160,24 @@ int __attribute__((section(".text.first"), noinline, used)) hook_hud(void* v0, v
             k = 0; buf[k++] = 'C'; buf[k++] = ':'; k += put(buf + k, 's', seat); k += put(buf + k, 'i', idx); buf[k] = 0;
             text(0, buf, yc, 0, dx, yy + dy * 4.0f);
         }
+        /* player entry raw (u16 at +0xb8 .. +0xd6), the first object (id 0) and a rolling census of the 2048-entry object table: peds (type byte 1) and how many of them point at a vehicle (+0x648) */
+        {
+            const u8* e = (const u8*)(b + PEDTAB + (u64)((slot >= 0 && slot <= 15) ? slot : 0) * 256);
+            k = 0; buf[k++] = 'E'; buf[k++] = ':'; for (int j = 0; j < 8; j++) { k += itoa_(buf + k, (int)*(const volatile u16*)(e + 0xb8 + 2 * j)); buf[k++] = ' '; } buf[k] = 0;
+            text(0, buf, yc, 0, dx, yy + dy * 10.0f);
+            k = 0; buf[k++] = 'F'; buf[k++] = ':'; for (int j = 8; j < 16; j++) { k += itoa_(buf + k, (int)*(const volatile u16*)(e + 0xb8 + 2 * j)); buf[k++] = ' '; } buf[k] = 0;
+            text(0, buf, yc, 0, dx, yy + dy * 11.0f);
+            for (int n = 0; n < 64; n++) {
+                u32 id = (s->dbg_pos + (u32)n) & 2047; u64 o = obj_of(b, s, id), q = 0;
+                if (o && kind_of(s, o) == 1) { s->dbg_c1++; if (safe_read(s, (const void*)(o + 0x648), &q, 8) && q) { s->dbg_c648++; if (!s->dbg_fid) { s->dbg_fid = id + 1; s->dbg_fq = q; } } }
+            }
+            s->dbg_pos += 64;
+            if (s->dbg_pos >= 2048) { s->dbg_pos = 0; s->dbg_rc1 = s->dbg_c1; s->dbg_rc648 = s->dbg_c648; s->dbg_rfid = s->dbg_fid; s->dbg_rfq = s->dbg_fq; s->dbg_c1 = s->dbg_c648 = s->dbg_fid = 0; s->dbg_fq = 0; }
+            k = 0; buf[k++] = 'Y'; buf[k++] = ':'; k += put(buf + k, 'p', (int)s->dbg_rc1); k += put(buf + k, 'v', (int)s->dbg_rc648); k += put(buf + k, 'f', (int)s->dbg_rfid) ; buf[k] = 0;
+            text(0, buf, yc, 0, dx, yy + dy * 12.0f);
+            k = 0; buf[k++] = 'Q'; buf[k++] = ':'; k += puthex(buf + k, s->dbg_rfq); buf[k] = 0;
+            text(0, buf, yc, 0, dx, yy + dy * 13.0f);
+        }
         /* put-on animation state: local ped object (from the ped id learned on foot), seat clip byte, the hook's counters and the last distinct ped pointers it was called with */
         {
             u64 pd = player_ped(b, s); if (!pd) pd = s->rider; u8 s4a = 0;
@@ -168,7 +186,6 @@ int __attribute__((section(".text.first"), noinline, used)) hook_hud(void* v0, v
             text(0, buf, yc, 0, dx, yy + dy * 5.0f);
             k = 0; k += put(buf + k, 'n', (int)s->dbg_calls); k += put(buf + k, 'h', (int)s->dbg_hits); k += put(buf + k, 'a', s->an_ped != 0); buf[k] = 0;
             text(0, buf, yc, 0, dx, yy + dy * 6.0f);
-            for (int j = 0; j < 3; j++) { k = 0; buf[k++] = '0' + j; buf[k++] = ':'; k += puthex(buf + k, s->dbg_ped[j]); buf[k] = 0; text(0, buf, yc, 0, dx, yy + dy * (float)(7 + j)); }
         }
     }
 #endif
