@@ -38,7 +38,7 @@ const volatile u32 cfg_vaddr = 0, cfg_next_hud = 0, cfg_next_tick = 0, cfg_next_
 #define AN_MS 900         /* length of the animation, ms */
 #define GIVE_NUM 1   /* gives back 1/4 of each loss (was 2/5, too strong) */
 #define GIVE_DEN 4
-typedef struct { u32 on; i32 last; u64 ped; i32 rfd, wfd; u32 pedid; i32 an_dir, an_blk; u64 an_ped, an_t0; u32 dbg_calls, dbg_hits; u64 dbg_ped[3]; } State;   /* pedid = (ped object id seen on foot) + 1, 0 = unknown */   /* rfd/wfd = pipe fds + 1 (0 = not created) */
+typedef struct { u32 on; i32 last; u64 ped; i32 rfd, wfd; u32 pedid; i32 an_dir, an_blk; u64 an_ped, an_t0; u32 scan_id; u32 dbg_calls, dbg_hits; u64 dbg_ped[3]; } State;   /* pedid = (ped object id seen on foot) + 1, 0 = unknown */   /* rfd/wfd = pipe fds + 1 (0 = not created) */
 typedef void (*text_t)(i32, const char*, u32, i32, float, float);
 typedef void (*glyph_t)(u32, u32, float, float);   /* 0x24f004(id, abgr colour, x, y), as in tools/camera_btn/camera_btn.S */
 typedef float (*gdim_t)(u32);                       /* 0x24f6b4 glyph width / 0x24f6d8 glyph height */
@@ -92,6 +92,16 @@ static u64 player_ped(u64 b, volatile State* s) {
     if (p && kind_of(s, p) == 1) return p;
     p = obj_of(b, s, 0);
     return (p && kind_of(s, p) == 1) ? p : 0;
+}
+
+/* The rider when the game was loaded already on the bike (no ped id learned on foot): a ped object (type byte 1) whose vehicle pointer (ped+0x648, read by the game's camera selector 0x26bd6c)
+ * is the bike's object. 24 pool slots are checked per frame (ids 0..511); the id is remembered in pedid. */
+static u64 find_rider(u64 b, volatile State* s, u64 veh) {
+    for (int n = 0; n < 24; n++) {
+        u32 id = (s->scan_id + (u32)n) & 511; u64 o = obj_of(b, s, id), q = 0;
+        if (o && o != veh && kind_of(s, o) == 1 && safe_read(s, (const void*)(o + 0x648), &q, 8) && q == veh) { s->pedid = id + 1; s->scan_id = id; return o; }
+    }
+    s->scan_id = (s->scan_id + 24) & 511; return 0;
 }
 
 static int itoa_(char* o, int v) {
@@ -174,6 +184,7 @@ int __attribute__((section(".text.first"), noinline, used)) hook_hud(void* v0, v
     if (!(w > 1.0f && h > 1.0f)) { w = 100.0f; h = 100.0f; }
     /* the player's own ped (its object id was seen on foot; c0 is the vehicle's slot while driving); unknown when the game was loaded inside a vehicle */
     u64 p = player_ped(b, s);
+    if (!p) p = find_rider(b, s, o0);
     i32 tx = *(volatile i32*)(b + A_TX);
     if (tx >= 0) {
         float fx = (float)tx, fy = (float)*(volatile i32*)(b + A_TY);

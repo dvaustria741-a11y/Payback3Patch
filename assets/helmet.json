@@ -1,13 +1,13 @@
 {
  "sym": {
   "hook_hud": 0,
-  "cfg_vaddr": 11048,
-  "cfg_next_hud": 11052,
-  "hook_anim": 10604,
-  "cfg_next_anim": 11060,
-  "hook_tick": 10984,
-  "cfg_next_tick": 11056
+  "cfg_vaddr": 11332,
+  "cfg_next_hud": 11336,
+  "hook_anim": 10888,
+  "cfg_next_anim": 11344,
+  "hook_tick": 11268,
+  "cfg_next_tick": 11340
  },
- "size": 11088,
- "sha1": "97d66626c326edb7b5ec6d44d5e6a0db3b0fa327"
+ "size": 11376,
+ "sha1": "747c3749f956463442e805af8d47a377432abacd"
 }

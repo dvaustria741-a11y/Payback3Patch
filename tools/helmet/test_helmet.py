@@ -118,6 +118,11 @@ st0 = bytes(mu.mem_read(BASE + 0x537e558 + 24, 4))      # pedid
 mu.mem_write(BASE + 0x537e3d8, b'\x00'); mu.mem_write(BASE + ent + 0xc0, struct.pack('<H', 6)); call(hud, VEH, 0)
 assert bytes(mu.mem_read(BASE + 0x537e558 + 24, 4)) == st0, 'pedid learned from the vehicle'
 drive(1)
+# game loaded already on the bike: no ped id known, the rider is found through ped+0x648 == the bike's object
+mu.mem_write(BASE + 0x537e558 + 24, struct.pack('<I', 0)); mu.mem_write(ped + 0x648, struct.pack('<Q', HEAP + 0x2000)); drive(1)
+assert struct.unpack('<I', bytes(mu.mem_read(BASE + 0x537e558 + 24, 4)))[0] == 0
+call(hud, VEH, 0)
+assert struct.unpack('<I', bytes(mu.mem_read(BASE + 0x537e558 + 24, 4)))[0] == 6, 'rider not found'      # ped object id 5 -> pedid 6
 # put-on animation: the player's ped learned on foot is HEAP+0x1000; seat clip (type info +0x4a2) 27 = first block
 fl = lambda a: struct.unpack('<f', bytes(mu.mem_read(a, 4)))[0]
 PH, WT = HEAP + 0x5000, HEAP + 0x5004
