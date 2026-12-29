@@ -90,6 +90,10 @@ static int health(float* frac, float* fade, float* vfrac) {
         p = v->pedid ? obj_of(s, b, v->pedid - 1) : 0;
         if (!p || kind_of(s, p) != 1) p = find_rider(s, v, b, veh);
     }
+    if (!veh && p && *(volatile u8*)(b + IN_VEHICLE)) {                 /* the entry only points at the vehicle for a moment after getting in; the ped's own vehicle link (ped+0x648, as in helmet.c) is always there (log + recording 2026-12-29: F1 with the entry back on the ped) */
+        u64 q = 0;
+        if (safe_read(s, (const void*)(p + 0x648), &q, 8) && q >= 0x10000 && !(q & 7) && !(q >> 47) && kind_of(s, q) == 0) veh = q;
+    }
     u64 t = now_us();
     if (veh) {
         short vs = 0;

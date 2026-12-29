@@ -80,6 +80,11 @@ mkobj(9, 0, 300); mkobj(5, 1, 40)
 d = split(frame(True, 9)); check(d['vfill'] and abs(d['vfill']['w'] - FULL * 0.5) < 0.5 and abs(d['pfill']['w'] - FULL * 0.4) < 0.5, 'driving: vehicle 50%%, ped 40%%: %s' % d)
 mkobj(9, 0, 0); d = split(frame(True, 9)); check(not d['vfill'] and d['vframe'], 'wrecked vehicle: frame only')
 mkobj(9, 0, 300); d = split(frame(False, 5)); check(not d['vfill'] and not d['vframe'] and d['pfill'], 'back on foot: no vehicle bar')
+# seated: the entry points back at the PED while the flag is still set; the vehicle comes from ped+0x648
+mkobj(5, 1, 80); mkobj(9, 0, 600); W(OBJ(5) + 0x648, '<Q', OBJ(9)); frame(False, 5)
+d = split(frame(True, 5)); check(d['vfill'] and abs(d['pfill']['w'] - FULL * 0.8) < 0.5 and d['vframe'], 'seated (entry = ped, ped+0x648 = vehicle): vehicle bar must show: %s' % d)
+d = split(frame(False, 5)); check(not d['vfill'] and not d['vframe'], 'on foot with a stale vehicle link: no vehicle bar')
+W(OBJ(5) + 0x648, '<Q', 0); d = split(frame(True, 5)); check(not d['vframe'] and d['pfill'], 'flag set but no link: ped bar only')
 # game loaded while driving: no ped learned, rider found by the scan (ped.+0x648 = vehicle, +0xa6c = 0)
 uc.mem_write(HP, bytes(32)); uc.mem_write(VS, bytes(24)); mkobj(77, 1, 90); W(OBJ(77) + 0x648, '<Q', OBJ(9)); W(OBJ(77) + 0xa6c, '<B', 0); mkobj(5, 0, 1)   # slot 5 is now junk: not a ped
 mkobj(9, 0, 500); got = None
