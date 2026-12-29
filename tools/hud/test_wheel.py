@@ -54,11 +54,11 @@ mu.mem_write(BASE + PEDS + 5 * 8, struct.pack('<Q', ped)); mu.mem_write(ped + 0x
 mu.mem_write(ped + 0x604, struct.pack('<i', 0))            # holds weapon 0
 mu.mem_write(HEAP + 0x5000, b'Pistol\0')
 AMMO_OK = {0: 1, 0xd: 12, 5: 30, 2: 7, 3: 9}               # owned weapon ids -> ammo; everything else 0
-calls = {'draw': 0, 'sc': 0, 'text': [], 'equip': []}; now = [0]
+calls = {'draw': 0, 'sc': 0, 'text': [], 'equip': [], 'uv': []}; now = [0]
 def ret(uc): uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_X30))
 def stub(addr, fn): mu.hook_add(UC_HOOK_CODE, lambda uc, a, s, ud: (fn(uc), ret(uc)), begin=BASE + addr, end=BASE + addr)
 def fl(uc, v): uc.reg_write(UC_ARM64_REG_Q0, int.from_bytes(struct.pack('<f', v) + b'\0' * 12, 'little'))
-stub(A(0x24f004), lambda uc: calls.__setitem__('draw', calls['draw'] + 1))
+stub(A(0x24f004), lambda uc: (calls.__setitem__('draw', calls['draw'] + 1), calls['uv'].append(struct.unpack('<7f', bytes(mu.mem_read(BASE + TABLE + 28 * 0x1a2, 28))))))
 stub(A(0x24b4a4), lambda uc: calls.__setitem__('sc', calls['sc'] + 1))
 stub(A(0x24f6b4), lambda uc: fl(uc, 64.0)); stub(A(0x24f6d8), lambda uc: fl(uc, 64.0)); stub(A(0x22eb58), lambda uc: fl(uc, 100.0))
 stub(A(0x22f308), lambda uc: calls['text'].append(bytes(uc.mem_read(uc.reg_read(UC_ARM64_REG_X1), 8)).split(b'\0')[0]))
@@ -101,6 +101,9 @@ assert abs(rf(TS) - 1.0) < 1e-6   # the game's world step multiplier is never wr
 calls['draw'] = calls['sc'] = 0; calls['text'].clear()
 finger(0, 1, 1800, 100, 1300, 500); call(); assert state(SEL) == 2, state(SEL)
 assert calls['draw'] >= 5 and calls['sc'] == 5, calls
+# the ring is a quarter drawn 4 times mirrored: they must meet on the centre lines with the same texture coordinates (a mismatch / transparent padding shows as a seam)
+tr, tl, br, bl = calls['uv'][-5:-1]      # (yoff, u0, v0, u1, v1, w, h)
+assert tr[1] < tr[3] and tl[1] > tl[3] and tr[1] == tl[3] and br[1] == bl[3] and tr[4] == br[2] and tl[4] == bl[2], (tr, tl, br, bl)
 assert calls['text'][:1] == [b'Pistol'], calls['text']
 # straight up = slot 0, down-left = slot 5, centre = none
 finger(0, 1, 1800, 100, 1000, 100); call(); assert state(SEL) == 0

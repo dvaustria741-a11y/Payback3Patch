@@ -140,9 +140,10 @@ static int itoa_(char* o, int v) {
     while (n > 0) o[k++] = t[--n];
     o[k] = 0; return k;
 }
-static void blit(Env* e, const Layer* l, float x, float y, float w, float h, int fh, int fv) {   /* fh / fv: mirror (the ring is one quarter, drawn four times) */
+static void blit(Env* e, const Layer* l, float x, float y, float w, float h, int fh, int fv, int inset) {   /* fh / fv: mirror (the ring is one quarter, drawn four times); inset: the quarter's left and bottom edges are the ring's centre lines, sample half a texel inside them so the bilinear filter does not blend in the transparent padding (a see-through seam line) */
     Glyph* g = e->g; g->yoff = 0; g->w = w; g->h = h;
     float ua = e->ou + (float)l->x * e->ku, ub = ua + l->w * e->ku, va = e->ov + (float)l->y * e->kv, vb = va + l->h * e->kv;
+    if (inset) { ua += 0.5f * e->ku; vb -= 0.5f * e->kv; }
     g->u0 = fh ? ub : ua; g->u1 = fh ? ua : ub; g->v0 = fv ? vb : va; g->v1 = fv ? va : vb;
     ((draw_t)(e->b + DRAW))(REF, 0xffffffu | (e->a << 24), x, y);
 }
@@ -190,13 +191,13 @@ static void wheel(Env* e) {
     w->sel = sel;
     /* ring = top-right quarter sprite drawn 4 times (mirrored); wedges: 3 sprites (slot 0, 1, 2) mirrored for the other slots. Sprite space = ring sprite px (2 * quarter). */
     float Sz = 2.0f * (float)ring->w, sc = D / Sz, qw = (float)ring->w * sc, qh = (float)ring->h * sc;
-    blit(e, ring, cx, cy - qh, qw, qh, 0, 0); blit(e, ring, cx - qw, cy - qh, qw, qh, 1, 0);
-    blit(e, ring, cx, cy, qw, qh, 0, 1); blit(e, ring, cx - qw, cy, qw, qh, 1, 1);
+    blit(e, ring, cx, cy - qh, qw, qh, 0, 0, 1); blit(e, ring, cx - qw, cy - qh, qw, qh, 1, 0, 1);
+    blit(e, ring, cx, cy, qw, qh, 0, 1, 1); blit(e, ring, cx - qw, cy, qw, qh, 1, 1, 1);
     if (sel >= 0) {
         static const unsigned char WB[8] = {0, 1, 2, 1, 0, 1, 2, 1}, WFH[8] = {0, 0, 0, 0, 0, 1, 1, 1}, WFV[8] = {0, 0, 0, 1, 1, 1, 0, 0};
         const Layer* wl = wedge[WB[sel]]; float ww = (float)wl->w, wh = (float)wl->h;
         float sx = WFH[sel] ? Sz - wl->dx - ww : wl->dx, sy = WFV[sel] ? Sz - wl->dy - wh : wl->dy;
-        blit(e, wl, cx - R + sx * sc, cy - R + sy * sc, ww * sc, wh * sc, WFH[sel], WFV[sel]);
+        blit(e, wl, cx - R + sx * sc, cy - R + sy * sc, ww * sc, wh * sc, WFH[sel], WFV[sel], 0);
     }
     float rm = R * 0.697f, isz = R * 0.30f;
     for (int k = 0; k < w->n; k++) {
