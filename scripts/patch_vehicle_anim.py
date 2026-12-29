@@ -48,16 +48,18 @@ wrap:
     adrp  x16, #{spage}
     add   x16, x16, #{slo}
     str   x30, [x16]
+    str   w2, [x16, #24]
     adrp  x9, #0x5cd000
     ldr   x9, [x9, #0xc98]
     ldr   x13, [x9, w1, sxtw #3]
     str   x13, [x16, #16]
     str   wzr, [x16, #8]
     cbz   x13, w_go
+    mov   w15, wzr
     adrp  x10, #0x2faf000
     ldrsw x10, [x10, #0x970]
     cmp   x10, #15
-    b.hi  w_go
+    b.hi  w_ck2
     adrp  x11, #0x2fb3000
     add   x11, x11, #0xb40
     add   x11, x11, x10, lsl #8
@@ -68,11 +70,32 @@ wrap:
     ldrh  w12, [x11, #0xc0]
 w_id:
     cmp   w12, #2048
-    b.hs  w_go
+    b.hs  w_ck2
     ldr   x12, [x9, x12, lsl #3]
     cmp   x12, x13
     cset  w12, eq
-    str   w12, [x16, #8]
+    orr   w15, w15, w12
+w_ck2:
+    ldr   x12, [x9]
+    cmp   x12, x13
+    cset  w12, eq
+    orr   w15, w15, w12, lsl #1
+    adrp  x11, #0x5cd000
+    sub   x12, x30, x11
+    mov   w10, #0xd000
+    movk  w10, #0x5c, lsl #16
+    add   x12, x12, x10
+    mov   w10, #0x94b8
+    movk  w10, #0x2b, lsl #16
+    cmp   x12, x10
+    cset  w11, eq
+    orr   w15, w15, w11, lsl #2
+    mov   w10, #0xac60
+    movk  w10, #0x2b, lsl #16
+    cmp   x12, x10
+    cset  w11, eq
+    orr   w15, w15, w11, lsl #2
+    str   w15, [x16, #8]
 w_go:
     adr   x30, post
     sub   sp, sp, #0xb0
@@ -187,9 +210,15 @@ pl_do:
     adr   x0, fmt_att
     mov   x1, x12
     mov   x2, x9
-    mov   w3, w14
     cmp   x10, #0
-    cset  w4, ne
+    cset  w13, ne
+    orr   w3, w14, w13, lsl #8
+    ldr   w4, [x16, #24]
+    ldr   s0, [x9, #0x650]
+    mov   w5, #100
+    scvtf s1, w5
+    fmul  s0, s0, s1
+    fcvtzs w5, s0
     bl    logsub
 pl_skip:
 """
@@ -239,6 +268,7 @@ logsub:
     stp   d2, d3, [sp, #160]
     stp   d4, d5, [sp, #176]
     stp   d6, d7, [sp, #192]
+    mov   x7, x5
     mov   x6, x4
     mov   x5, x3
     mov   x4, x2
@@ -315,7 +345,7 @@ fmt_hit:
 fmt_anim:
     .asciz "anim mode=%d frame=%d F-1=%d"
 fmt_att:
-    .asciz "attach caller=%llx ped=%llx player=%d seated=%d"
+    .asciz "attach caller=%llx ped=%llx flag=%x seat=%d x100=%d"
     .balign 16
 """
     else:
