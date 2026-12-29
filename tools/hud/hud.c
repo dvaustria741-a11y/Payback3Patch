@@ -20,6 +20,7 @@ const volatile u32 cfg_rx = 0, cfg_ry = 0, cfg_rw = 0, cfg_rh = 0;              
 #define PEDS 0x2faed38ul /* ped pointers by id (same lookup as the Scope code in camera_btn.S) */
 #define HP 0x537ec58ul /* unused zero-initialised words in the patch_menu .bss page: Health state */
 #define HP_OFF 0x600 /* i16 health of a ped, 100 = full (watched: 100 for most peds, 62 for a hurt one) */
+#define VFILL 0x4e3ae0u /* vehicle bar fill colour, BGR like Layer.rgb (= #E03A4E red, matches the car frame outline) */
 #define HP_MAX 100 /* floor of the bar's full value; the real full value is the highest health seen on this ped (spawn health is 125 via 0x38baec, 100 on one branch at 0x3512a0, 800 on another at 0x2fc4ec) */
 #define HOLD_US 3000000ul /* the bar stays fully visible this long after health changed, then fades out over FADE_US */
 #define FADE_US 1500000ul
@@ -44,19 +45,65 @@ static int safe_read(Health* s, const void* src, void* dst, long n) {
     return sys(63, s->pad - 1, (long)dst, n, 0) == n;                       /* read(rfd, dst, n) */
 }
 static u64 now_us(void) { Time t; sys(113, 1, (long)&t, 0, 0); return (u64)t.sec * 1000000 + t.nsec / 1000; }
-/* Fraction of full health (0..1) and the bar's alpha factor (0..1); returns 0 when there is no local ped or the bar is hidden. */
-static int health(float* frac, float* fade) {
+/* The player entry's object (PEDTAB + slot * 256, u16 id at +0xc2, or +0xc0 when +0xc2 is 0xffff) is the PED on foot but the VEHICLE while driving (measured with the helmet
+ * diagnostics: type info (object+0x18) byte +0x41 is 1 for a ped, 0 for a vehicle). The bar used to read +0x600 of whatever that object was, so in a vehicle it showed the vehicle's health.
+ * Now: a type-1 object is learned as the player's ped (VState.pedid, same idea as helmet.c); while driving the ped comes from that id, else (game loaded already in the vehicle)
+ * from a scan for the rider (ped+0x648 == the vehicle, seat byte ped+0xa6c == 0, same test as helmet.c). The vehicle's own health is the int16 at +0x600 of its object
+ * (the value the old code showed while driving), full value = highest seen on that vehicle (minimum VH_MAX). */
+#define VS 0x537ec78ul /* VehicleState: 24 bytes in the free bss words after the Health state (ends 0x537ec78), before the minimap words (0x537ecc0) */
+#define VH_MAX 100
+typedef struct { u64 veh; int max; u32 pedid; u32 scan; u32 pad; } VState;
+static u64 obj_of(Health* s, u64 b, u32 id) {
+    if (id & 0x8000) return 0;
+    u64 p = 0;
+    if (!safe_read(s, (const void*)(b + PEDS + (u64)id * 8), &p, 8)) return 0;
+    if (p < 0x10000 || (p & 7) || (p >> 47)) return 0;
+    return p;
+}
+static int kind_of(Health* s, u64 o) {            /* type byte (+0x18 -> +0x41): 1 ped, 0 vehicle, 255 unreadable */
+    u64 ti = 0; u8 k = 0;
+    if (!o || !safe_read(s, (const void*)(o + 0x18), &ti, 8) || ti < 0x10000 || (ti & 7) || (ti >> 47)) return 255;
+    return safe_read(s, (const void*)(ti + 0x41), &k, 1) ? k : 255;
+}
+static u64 find_rider(Health* s, VState* v, u64 b, u64 veh) {
+    for (int n = 0; n < 24; n++) {
+        u32 id = (v->scan + (u32)n) & 2047; u64 o = obj_of(s, b, id), q = 0; u8 seat = 1;
+        if (o && o != veh && kind_of(s, o) == 1 && safe_read(s, (const void*)(o + 0x648), &q, 8) && q == veh && safe_read(s, (const void*)(o + 0xa6c), &seat, 1) && seat == 0) { v->pedid = id + 1; v->scan = id; return o; }
+    }
+    v->scan = (v->scan + 24) & 2047; return 0;
+}
+/* Ped health fraction (0..1) and the bar's alpha factor; *vfrac = vehicle health fraction while driving, -1 when not in a vehicle.
+ * Returns 1 when the ped bar can be drawn (a failed ped read draws no ped bar). */
+static int health(float* frac, float* fade, float* vfrac) {
+    *vfrac = -1.0f;
     u64 b = base(); long slot = *(volatile int*)(b + SLOT);
     if (slot < 0 || slot > 15) return 0;
     const u8* e = (const u8*)(b + PEDTAB + slot * 256);
     u32 id = *(const u16*)(e + 0xc2); if (id == 0xffff) id = *(const u16*)(e + 0xc0);
     if (id & 0x8000) return 0;
-    Health* s = (Health*)(b + HP); u64 p = 0; short hs = 0;
-    if (!safe_read(s, (const void*)(b + PEDS + id * 8), &p, 8)) return 0;
-    if (p < 0x10000 || (p & 7) || (p >> 47)) return 0;
+    Health* s = (Health*)(b + HP); VState* v = (VState*)(b + VS);
+    u64 o = obj_of(s, b, id); if (!o) return 0;
+    int k = kind_of(s, o); u64 p = 0, veh = 0;
+    if (k == 0) veh = o; else p = o;                                    /* 255 (type unreadable) counts as the ped like before */
+    if (k == 1) v->pedid = id + 1;
+    if (!p) {                                                           /* driving: the ped is the learned one, else the rider of this vehicle */
+        p = v->pedid ? obj_of(s, b, v->pedid - 1) : 0;
+        if (!p || kind_of(s, p) != 1) p = find_rider(s, v, b, veh);
+    }
+    u64 t = now_us();
+    if (veh) {
+        short vs = 0;
+        if (v->veh != veh) { v->veh = veh; v->max = VH_MAX; }
+        if (safe_read(s, (const void*)(veh + HP_OFF), &vs, 2)) {
+            int vh = vs; if (vh < 0) vh = 0;
+            if (vh > v->max) v->max = vh;
+            *vfrac = (float)vh / v->max;
+        }
+    }
+    if (!p) return 0;
+    short hs = 0;
     if (!safe_read(s, (const void*)(p + HP_OFF), &hs, 2)) return 0;
     int h = hs; if (h < 0) h = 0;
-    u64 t = now_us();
     if (s->ped != p) { s->ped = p; s->max = HP_MAX; s->last = 0; }
     if (h > s->max) s->max = h;
     if (!s->last) { s->last = h + 1; s->changed = 0; } else if (s->last != h + 1) { s->last = h + 1; s->changed = t; }
@@ -263,12 +310,31 @@ static void images(u32 col, float px, float py) {
     }
     u32 state = *(volatile u8*)(b + IN_VEHICLE) ? 2 : 1, a = col >> 24;
     const Layer* l = (const Layer*)(b + cfg_table);
-    float frac = 0, fade = 0; int hp = health(&frac, &fade);
+    float frac = 0, fade = 0, vfrac = -1.0f; int hp = health(&frac, &fade, &vfrac);
+    const Layer* hfr = 0; const Layer* vfr = 0;                         /* vehicle bar: its frame layer (show 8) sits below the health frame (show 6); the vehicle fill is the health fill layer moved down by the same step */
+    { const Layer* q = (const Layer*)(b + cfg_table); for (u32 i = 0; i < cfg_count; i++, q++) { if (q->show == 6 && !hfr) hfr = q; if (q->show == 8 && !vfr) vfr = q; } }
+    float vstep = (hfr && vfr) ? vfr->dy - hfr->dy : 0.0f;
     for (u32 i = 0; i < cfg_count; i++, l++) {
         if (l->show == 7) continue;              /* weapon wheel sprites: drawn by wheel() */
-        if (l->show >= 5) {                      /* health bar: 5 = fill (cropped to the health fraction), 6 = frame; only while health changed recently */
+        if (l->show >= 5) {                      /* health bar: 5 = fill (cropped to the health fraction), 6 = frame, 8 = vehicle frame (drawn with the vehicle's own health while driving) */
+            if (l->show == 8) {
+                if (!(vfr && vfr == l) || vfrac < 0.0f) continue;
+                g->yoff = 0; g->w = l->w * kx; g->h = l->h * ky;
+                g->u0 = ou + (float)l->x * ku; g->u1 = g->u0 + l->w * ku;
+                g->v0 = ov + (float)l->y * kv; g->v1 = g->v0 + l->h * kv;
+                ((draw_t)(b + DRAW))(REF, l->rgb | (a << 24), px + l->dx * s.w, py + l->dy * s.h);
+                continue;
+            }
+            if (l->show == 5 && vfr && vfrac > 0.0f) {      /* vehicle fill under the vehicle frame: same fill sprite, below the health bar, vehicle colour */
+                float f = vfrac > 1.0f ? 1.0f : vfrac;
+                g->yoff = 0; g->w = l->w * kx * f; g->h = l->h * ky;
+                g->u0 = ou + (float)l->x * ku; g->u1 = g->u0 + l->w * ku * f;
+                g->v0 = ov + (float)l->y * kv; g->v1 = g->v0 + l->h * kv;
+                ((draw_t)(b + DRAW))(REF, VFILL | (a << 24), px + l->dx * s.w, py + (l->dy + vstep) * s.h);
+            }
             if (!hp || (l->show == 5 && !(frac > 0))) continue;
             float f = l->show == 5 ? frac : 1.0f;
+            if (f > 1.0f) f = 1.0f;
             g->yoff = 0; g->w = l->w * kx * f; g->h = l->h * ky;
             g->u0 = ou + (float)l->x * ku; g->u1 = g->u0 + l->w * ku * f;
             g->v0 = ov + (float)l->y * kv; g->v1 = g->v0 + l->h * kv;

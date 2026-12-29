@@ -17,7 +17,7 @@ sys.path[:0] = [HERE, os.path.join(ROOT, 'tools', 'atlas')]
 import amct, rgba4444 as R4, patch_glyphs as G, patch_menu as M
 FREE = (0, 1690, 1187, 358)                    # empty atlas area (asserted below)
 SITES = ((A(0x201210), 'hook_a', 'cfg_prev_a'), (A(0x2011e4), 'hook_b', 'cfg_prev_b'))
-SHOW = dict(foot=1, vehicle=2, both=3, scope=4, health_fill=5, health_frame=6, wheel=7)   # scope: drawn in the Scope button box; wheel: weapon wheel sprites (ring, then 8 selected-slot wedges; dx/dy = wedge offset in ring sprite px), drawn by tools/hud/hud.c wheel()
+SHOW = dict(foot=1, vehicle=2, both=3, scope=4, health_fill=5, health_frame=6, wheel=7, vehicle_frame=8)   # scope: drawn in the Scope button box; wheel: weapon wheel sprites (ring, then 8 selected-slot wedges; dx/dy = wedge offset in ring sprite px), drawn by tools/hud/hud.c wheel()
 
 
 def layers(path, height, rgb=None, dither=False):

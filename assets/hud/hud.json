@@ -16,6 +16,13 @@
       "show": "health_frame"
     },
     {
+      "png": "vehicle_frame.png",
+      "height": 51,
+      "dx": 0.78,
+      "dy": 3.66,
+      "show": "vehicle_frame"
+    },
+    {
       "png": "wheel_quad.png",
       "height": 150,
       "dx": 0,
