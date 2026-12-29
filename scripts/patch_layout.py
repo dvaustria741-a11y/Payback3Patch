@@ -10,8 +10,8 @@ HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import patch_menu as M
 from patch_menu import w, put
 
-FUNCS = [A(0x22f308), A(0x24f004)]      # kind 0 text, 1 glyph
-GUARDS = {A(0x22f308): 0x6db63bef, A(0x24f004): 0xfc190fee}
+FUNCS = [A(0x22f308), A(0x24f004), A(0x24b4a4)]      # kind 0 text, 1 glyph, 2 scaled glyph
+GUARDS = {A(0x22f308): 0x6db63bef, A(0x24f004): 0xfc190fee, A(0x24b4a4): 0x6dba3bef}
 GLYPHSC = A(0x24b4a4)
 SKIP_TBNZ, SKIP_BNE, SLOT_CONT, LOOP_HEAD = A(0x20e304), A(0x20e334), A(0x20e330), A(0x20e2c0)   # stock weapon slot loop: hit test, `cmp w24, w19; b.ne` (not the held weapon), draw, loop head
 CAVE_LIMIT = 0x20000
@@ -39,7 +39,9 @@ def patch_so(data):
         assert not (w(d, fn) >> 24) & 0x1f == 0x10 and (w(d, fn) >> 26) not in (5, 0x25), 'first instruction is PC-relative'
         struct.pack_into('<I', code, sym['disp%d' % k], w(d, fn))                         # displaced first instruction
         struct.pack_into('<I', code, sym['ret%d' % k], b_(at + sym['ret%d' % k], fn + 4))   # back into the function
-    for k in range(len(FUNCS)): struct.pack_into('<I', code, sym['sc%d' % k], b_(at + sym['sc%d' % k], GLYPHSC))   # redirect: tail call into the scaled glyph draw
+    # redirect (the glyph call continues as a scaled glyph call): sctail runs the displaced first instruction of the scaled glyph draw and continues at its second instruction (not through the hook again)
+    struct.pack_into('<I', code, sym['sctail'], w(d, GLYPHSC)); struct.pack_into('<I', code, sym['sctail'] + 4, b_(at + sym['sctail'] + 4, GLYPHSC + 4))
+    for k in range(len(FUNCS)): struct.pack_into('<I', code, sym['sc%d' % k], b_(at + sym['sc%d' % k], at + sym['sctail']))
     d += code
     struct.pack_into('<QQ', d, M.PHDR_NOTE + 32, size + len(code), size + len(code))
     for k, fn in enumerate(FUNCS): put(d, fn, b_(fn, at + sym['tramp%d' % k]))

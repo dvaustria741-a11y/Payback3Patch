@@ -1,7 +1,7 @@
 /* On-foot HUD layout (GTA 6 style): bigger wanted stars at the top-right, ONE big weapon (icon, ammo, name) under them, money below.
  * The stock HUD draws every owned weapon as a slot (icon + ammo, the held one bright, the others dim) and tests taps on them; patch_layout.py skips the draw and the tap test of the other slots
  * (b.ne in the slot loop -> loop head, tbnz -> b), and entry hooks on the text (0x22f308) / glyph (0x24f004) draw functions rewrite the remaining calls by the caller's return address:
- *   stars (glyph 0x1d7, 2 sites)  -> redirected to the scaled glyph draw 0x24b4a4, 1.5x, right aligned at the top
+ *   stars (glyph 0x1d7, 3 sites: filled / empty glyph, scaled branch) -> 1.5x, right aligned at the top, the 6 stars counted per frame; glyph calls are redirected to the scaled glyph draw 0x24b4a4
  *   weapon icon (glyph, 1 site)   -> redirected to 0x24b4a4, fitted into a fixed box, right aligned under the stars
  *   ammo (3 text sites), weapon name (2: shadow + text), money (2: shadow + text) -> absolute positions (money: moved down)
  * Only on foot. Numbers are for a 2400 x 1080 screen (the stock layout was measured there) and scale with W / 2400, H / 1080. Return addresses are v3.0.5 (tools/port/map306.json maps them for 3.0.6). */
@@ -14,6 +14,8 @@ const volatile u32 cfg_vaddr = 0;
 #define GH_FN 0x24f6d8ul
 #define STAR_A 0x2013f4ul
 #define STAR_B 0x2014acul
+#define STAR_C 0x2013b4ul      /* the same stars through the scaled glyph draw (the other branch of the loop) */
+#define STATE 0x537e680ul      /* float x of the last star, int stars drawn so far this frame (unused zero-initialised bss words, between the wheel and the trace table) */
 #define AMMO_A 0x20e2b8ul      /* ammo text (pre-loop, "50" at 2158,63) */
 #define AMMO_B 0x20e298ul      /* empty ammo text (2282,66) */
 #define AMMO_C 0x20e7f0ul      /* ammo text +3,+3 */
@@ -24,7 +26,6 @@ const volatile u32 cfg_vaddr = 0;
 #define MONEY_MAIN 0x2a3a24ul
 /* design, in 2400 x 1080 px */
 #define XR 2340.0f             /* right edge of the stars and the icon box */
-#define STAR_X0 262.0f         /* stock first star x */
 #define STAR_STEP 38.0f        /* stock star spacing */
 #define STAR_K 1.5f
 #define STAR_Y 24.0f
@@ -45,13 +46,17 @@ int layout_fix(u32 kind, u64 lr, float* r, u64* g) {
     float W = *(volatile float*)(b + A_RW), H = *(volatile float*)(b + A_RH);
     if (!(W > 200.0f && H > 200.0f)) return 0;
     float u = W / 2400.0f, v = H / 1080.0f, cx = (XR - BOX_W * 0.5f) * u;
-    if (off == STAR_A || off == STAR_B) {
-        u32 id = (u32)g[0]; float gw = ((gdim_t)(b + GW_FN))(id), gh = ((gdim_t)(b + GH_FN))(id);
+    if (off == STAR_A || off == STAR_B || off == STAR_C) {
+        u32 id = (u32)g[0]; if (id != 0x1d7) return 0;
+        float gw = ((gdim_t)(b + GW_FN))(id), gh = ((gdim_t)(b + GH_FN))(id);
         if (!(gw > 1.0f && gh > 1.0f)) return 0;
-        int i = (int)((r[0] - STAR_X0 * u) / (STAR_STEP * u) + 0.5f); if (i < 0) i = 0; if (i > 5) i = 5;
+        /* the loop draws the 6 stars left to right once per frame, whichever branch: count them (a smaller x than the last star = a new frame) instead of guessing the stock spacing */
+        volatile float* lx = (volatile float*)(b + STATE); volatile int* li = (volatile int*)(b + STATE + 4);
+        float x = r[0]; int i = *li; if (i < 0 || i > 5 || x < *lx - 1.0f) i = 0;
+        *lx = x; *li = i + 1;
         float x1 = (XR - (float)(5 - i) * STAR_STEP * STAR_K) * u, wd = gw * STAR_K, ht = gh * STAR_K;
         r[0] = x1 - wd; r[2] = STAR_Y * v; r[4] = x1; r[6] = STAR_Y * v + ht;
-        return 1;
+        return off == STAR_C ? 0 : 1;         /* scaled call: just continue with the new rectangle */
     }
     if (off == ICON) {
         u32 id = (u32)g[0]; float gw = ((gdim_t)(b + GW_FN))(id), gh = ((gdim_t)(b + GH_FN))(id);
@@ -79,4 +84,4 @@ int layout_fix(u32 kind, u64 lr, float* r, u64* g) {
     "cbnz w10, 1f\n" \
     ".global disp" #k "\ndisp" #k ":\n .word 0\n.global ret" #k "\nret" #k ":\n .word 0\n" \
     "1:\n.global sc" #k "\nsc" #k ":\n .word 0\n"
-__asm__(".section .text.first,\"ax\"\n" TRAMP(0) TRAMP(1) ".text\n");
+__asm__(".section .text.first,\"ax\"\n" TRAMP(0) TRAMP(1) TRAMP(2) ".global sctail\nsctail:\n .word 0\n .word 0\n.text\n");

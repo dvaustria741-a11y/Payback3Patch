@@ -1,15 +1,20 @@
 {
  "sym": {
   "tramp1": 128,
+  "ret2": 376,
   "sc0": 124,
   "disp0": 116,
+  "tramp2": 256,
   "sc1": 252,
+  "sctail": 384,
+  "sc2": 380,
+  "disp2": 372,
   "disp1": 244,
-  "cfg_vaddr": 1196,
+  "cfg_vaddr": 1432,
   "tramp0": 0,
   "ret1": 248,
   "ret0": 120
  },
- "size": 1200,
- "sha1": "32116f78512e6489fe5ce5606de839b36666e6ff"
+ "size": 1440,
+ "sha1": "8302625d8a5baeeb6f315d7b03437dc88483060e"
 }
