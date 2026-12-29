@@ -85,6 +85,15 @@ static int kind_of(volatile State* s, u64 o) {
     return safe_read(s, (const void*)(ti + 0x41), &k, 1) ? k : 255;
 }
 
+/* the player's own ped: the object id learned while on foot (c0 then is the ped's slot; it is the vehicle's slot while mounting / driving, so only an object whose type byte is 1 = ped is accepted),
+ * else object 0 (the player ped's slot in every screenshot taken on foot) when that is a ped; 0 = unknown */
+static u64 player_ped(u64 b, volatile State* s) {
+    u64 p = s->pedid ? obj_of(b, s, s->pedid - 1) : 0;
+    if (p && kind_of(s, p) == 1) return p;
+    p = obj_of(b, s, 0);
+    return (p && kind_of(s, p) == 1) ? p : 0;
+}
+
 static int itoa_(char* o, int v) {
     char t[12]; int n = 0, k = 0;
     if (v < 0) { o[k++] = '-'; v = -v; }
@@ -139,7 +148,7 @@ int __attribute__((section(".text.first"), noinline, used)) hook_hud(void* v0, v
         }
         /* put-on animation state: local ped object (from the ped id learned on foot), seat clip byte, the hook's counters and the last distinct ped pointers it was called with */
         {
-            u64 pd = s->pedid ? obj_of(b, s, s->pedid - 1) : 0; u8 s4a = 0;
+            u64 pd = player_ped(b, s); u8 s4a = 0;
             if (okb) safe_read(s, (const void*)(ti + 0x4a2), &s4a, 1);
             k = 0; buf[k++] = 'P'; buf[k++] = ':'; k += puthex(buf + k, pd); buf[k++] = ' '; k += put(buf + k, 'c', s4a); k += put(buf + k, 'i', (int)s->pedid); buf[k] = 0;
             text(0, buf, yc, 0, dx, yy + dy * 5.0f);
@@ -149,7 +158,7 @@ int __attribute__((section(".text.first"), noinline, used)) hook_hud(void* v0, v
         }
     }
 #endif
-    if (!flag) { s->on = 0; s->ped = 0; s->an_ped = 0; if (c0 != 0xffff && o0) s->pedid = c0 + 1; return r; }
+    if (!flag) { s->on = 0; s->ped = 0; s->an_ped = 0; if (c0 != 0xffff && o0 && kind_of(s, o0) == 1) s->pedid = c0 + 1; return r; }
     /* bike test, measured in game: the vehicle's type info (object +0x18) has byte +0x41 == 0 (a vehicle; peds have 1) and byte +0x4a0 == 7 on both bikes (police, sport), 0 on a car */
     int seatclip = 0;     /* the driver's seat clip of this vehicle = byte +0x4a2 of its type info (see 0x35181c; 27 = police bike, 15 / 9 = cars) */
     {
@@ -164,7 +173,7 @@ int __attribute__((section(".text.first"), noinline, used)) hook_hud(void* v0, v
     float w = ((gdim_t)(b + GW_FN))(HELMET_GLYPH), h = ((gdim_t)(b + GH_FN))(HELMET_GLYPH);
     if (!(w > 1.0f && h > 1.0f)) { w = 100.0f; h = 100.0f; }
     /* the player's own ped (its object id was seen on foot; c0 is the vehicle's slot while driving); unknown when the game was loaded inside a vehicle */
-    u64 p = s->pedid ? obj_of(b, s, s->pedid - 1) : 0;
+    u64 p = player_ped(b, s);
     i32 tx = *(volatile i32*)(b + A_TX);
     if (tx >= 0) {
         float fx = (float)tx, fy = (float)*(volatile i32*)(b + A_TY);

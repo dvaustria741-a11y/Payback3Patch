@@ -113,11 +113,18 @@ drive(0); wi(0x5d6570, 1900); wi(0x5d6574, 350); call(hud, VEH, 0); assert on() 
 # a car (type info +0x4a0 == 0) gets no button and no helmet
 mu.mem_write(HEAP + 0x3000 + 0x4a0, b'\x00'); drive(1); wi(0x5d6570, 1900); wi(0x5d6574, 350); call(hud, VEH, 0); assert on() == 0
 mu.mem_write(HEAP + 0x3000 + 0x4a0, b'\x07'); call(hud, VEH, 0); assert on() == 1      # the tap toggles again on a bike
+# mounting: the flag is still 0 while c0 already is the vehicle's slot (6): the vehicle (type byte 0) must not be taken for the ped
+st0 = bytes(mu.mem_read(BASE + 0x537e558 + 24, 4))      # pedid
+mu.mem_write(BASE + 0x537e3d8, b'\x00'); mu.mem_write(BASE + ent + 0xc0, struct.pack('<H', 6)); call(hud, VEH, 0)
+assert bytes(mu.mem_read(BASE + 0x537e558 + 24, 4)) == st0, 'pedid learned from the vehicle'
+drive(1)
 # put-on animation: the player's ped learned on foot is HEAP+0x1000; seat clip (type info +0x4a2) 27 = first block
 fl = lambda a: struct.unpack('<f', bytes(mu.mem_read(a, 4)))[0]
 PH, WT = HEAP + 0x5000, HEAP + 0x5004
 def anim_call(ped_ptr):
     mu.mem_write(PH, struct.pack('<ff', -1.0, -1.0)); return call(anim, ped_ptr, PH, WT) & 0xff
+if not on(): wi(0x5d6570, 1900); wi(0x5d6574, 350); call(hud, VEH, 0); wi(0x5d6570, -1); wi(0x5d6574, -1)      # helmet on before the animation checks
+NOW[0] += 5000; anim_call(ped)                                              # let any running animation expire
 mu.mem_write(HEAP + 0x3000 + 0x4a2, b'\x1b')                       # seat clip 27
 drive(1); wi(0x5d6570, -1); wi(0x5d6574, -1); NOW[0] = 5000
 mu.mem_write(ped + 0x600, struct.pack('<h', 100)); call(hud, VEH, 0)       # helmet is on from the last tap: switch off first
