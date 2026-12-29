@@ -10,7 +10,7 @@ Read from the real lib:
     relative to the seat and ending exactly on the straight-ahead frame (7.5).
 What this patch does:
   1. 0x1e8b38: the call goes through a small routine that makes the original attach call, then, if the character is now in a vehicle, remembers (CPU counter)
-     that it started entering and from which side (sign of ped+0x650 = seat x: < 0 left door, else right door). State: 16 x 16 bytes at .bss + 0xf00 (the last 256 bytes of the zero page), hashed by
+     that it started entering and from which side (sign of ped+0x650 = seat x: < 0 left door, else right door). State: 8 x 16 bytes at .bss + 0xf00 (the last 256 bytes of the zero page, the rest of it belongs to other patches), hashed by
      the character pointer like the knife patch does.
   2. 0x1257f8 (builder, seated pose phase): for clip 10 with the extended 213 frames, the frame is chosen here. Normal: the steering frames 0..15 (same value as before).
      While an enter is running: ENTER segment frame = elapsed seconds * 30, and when it has finished the state is cleared and the steering frame takes over.
@@ -26,19 +26,201 @@ LIB = M.LIB
 PHDR_NOTE = M.PHDR_NOTE
 CAVE = 0x5380000
 STATE = A(0x537de58) + 0xF00            # .bss zero page of patch_menu: radio 0x400.., camera 0x580, knife 0x600..0x700, helmet 0x700, wheel 0x768, trace 0x8a8..0xe00, health/minimap 0xe00..0xea8; 0xf00..0x1000 is free
-STATE_BYTES = 16 * 16
-assert (STATE - A(0x537de58)) + STATE_BYTES <= M.MEMSZ_ADD, 'vehicle anim state outside the zero page'
+STATE_BYTES = 8 * 16                    # 8 entries of 16 bytes (hashed by the character pointer), then 4 log counters
+CNT = STATE + STATE_BYTES               # 4 log budget counters (dispatcher, anim, builder hits, spare)
+assert (CNT - A(0x537de58)) + 16 <= M.MEMSZ_ADD, 'vehicle anim state outside the zero page'
 HOOK, HOOK_WORD, BACK, BACK_WORD = 0x1257f8, 0x1E202900, 0x1257FC, 0x1E220101    # fadd s0, s8, s0 / scvtf s1, w8
-ENTER_CALL, ENTER_WORD = 0x1E8B38, 0x9400010D                                    # bl 0x1e8f6c
-ATTACH = 0x1E8F6C
+ENTER9, ENTER9_WORD = 0x1E8B38, 0x9400010D                                       # bl 0x1e8f6c  (action type 9)
+ENTER17, ENTER17_WORD = 0x1E8BD4, 0x94000079                                     # bl 0x1e8db8  (action type 0x11)
+ATTACH9, ATTACH17 = 0x1E8F6C, 0x1E8DB8
+DISP, DISP_WORD, DBACK = 0x1E8A68, 0x39454688, 0x1E8A6C                          # ldrb w8, [x20, #0x151] (action type) / next instruction
+LOGPRINT = 0x5B7A40                                                              # PLT stub of __android_log_print
 SEGMENTS = [(16, 63), (79, 47), (126, 51), (177, 36)]                            # ENTER_L, ENTER_R, EXIT_L, EXIT_R (vehicle_clips.json)
 TOTAL = 213
-CHECKS = {HOOK: HOOK_WORD, BACK: BACK_WORD, ENTER_CALL: ENTER_WORD}
+CHECKS = {HOOK: HOOK_WORD, BACK: BACK_WORD, ENTER9: ENTER9_WORD, ENTER17: ENTER17_WORD, DISP: DISP_WORD}
+LOG = os.environ.get('P3_VEH_LOG', '1') != '0'     # diagnostic lines tagged P3VEH in logcat (the game log file holds logcat); rate limited
 
 
-def source(base, enter_abs=None):
+def enter_routine(name, attach):
     page, lo = STATE & ~0xFFF, STATE & 0xFFF
+    log = ""
+    if LOG:
+        log = f"""    ldr   s0, [x19, #0x650]
+    fcvtzs w3, s0
+    adr   x0, fmt_{name}
+    mov   x1, x19
+    mov   x2, x20
+    mov   w4, w21
+    bl    logsub
+"""
+    return f"""
+{name}:
+    stp   x29, x30, [sp, #-48]!
+    mov   x29, sp
+    stp   x19, x20, [sp, #16]
+    str   x21, [sp, #32]
+    bl    #{attach}
+    mov   w21, wzr
+    ldr   x20, [x19, #0x648]
+    cbz   x20, {name}_log
+    ldr   s0, [x19, #0x650]
+    fcmp  s0, #0.0
+    mov   w9, #2
+    mov   w10, #1
+    csel  w9, w10, w9, lt
+    eor   x10, x19, x19, lsr #6
+    ubfx  x10, x10, #4, #3
+    adrp  x11, #{page}
+    add   x11, x11, #{lo}
+    add   x11, x11, x10, lsl #4
+    mrs   x12, cntvct_el0
+    str   x12, [x11]
+    str   w9, [x11, #8]
+    mov   w21, w9
+{name}_log:
+{log}    ldr   x21, [sp, #32]
+    ldp   x19, x20, [sp, #16]
+    ldp   x29, x30, [sp], #48
+    ret
+"""
+
+
+def source():
+    page, lo = STATE & ~0xFFF, STATE & 0xFFF
+    cpage, clo = CNT & ~0xFFF, CNT & 0xFFF
     seg = '\n'.join('    .word %d, %d' % s for s in SEGMENTS)
+    if LOG:
+        dlog = f"""
+dlog:
+    ldrb  w8, [x20, #0x151]
+    cmp   w8, #9
+    b.eq  dl_do
+    cmp   w8, #12
+    b.eq  dl_do
+    cmp   w8, #17
+    b.ne  dl_out
+dl_do:
+    adrp  x9, #{cpage}
+    add   x9, x9, #{clo}
+    ldr   w10, [x9]
+    cmp   w10, #300
+    b.ge  dl_out
+    add   w10, w10, #1
+    str   w10, [x9]
+    str   x8, [sp, #-16]!
+    adr   x0, fmt_act
+    mov   x1, x8
+    mov   x2, x19
+    bl    logsub
+    ldr   x8, [sp], #16
+dl_out:
+    b     #{DBACK}
+"""
+        logsub = f"""
+logsub:
+    sub   sp, sp, #0x110
+    stp   x29, x30, [sp, #0xe0]
+    add   x29, sp, #0xe0
+    stp   x0, x1, [sp]
+    stp   x2, x3, [sp, #16]
+    stp   x4, x5, [sp, #32]
+    stp   x6, x7, [sp, #48]
+    stp   x8, x9, [sp, #64]
+    stp   x10, x11, [sp, #80]
+    stp   x12, x13, [sp, #96]
+    stp   x14, x15, [sp, #112]
+    stp   x16, x17, [sp, #128]
+    stp   d0, d1, [sp, #144]
+    stp   d2, d3, [sp, #160]
+    stp   d4, d5, [sp, #176]
+    stp   d6, d7, [sp, #192]
+    mov   x6, x4
+    mov   x5, x3
+    mov   x4, x2
+    mov   x3, x1
+    mov   x2, x0
+    adr   x1, tag
+    mov   w0, #4
+    bl    #{LOGPRINT}
+    ldp   x0, x1, [sp]
+    ldp   x2, x3, [sp, #16]
+    ldp   x4, x5, [sp, #32]
+    ldp   x6, x7, [sp, #48]
+    ldp   x8, x9, [sp, #64]
+    ldp   x10, x11, [sp, #80]
+    ldp   x12, x13, [sp, #96]
+    ldp   x14, x15, [sp, #112]
+    ldp   x16, x17, [sp, #128]
+    ldp   d0, d1, [sp, #144]
+    ldp   d2, d3, [sp, #160]
+    ldp   d4, d5, [sp, #176]
+    ldp   d6, d7, [sp, #192]
+    ldp   x29, x30, [sp, #0xe0]
+    add   sp, sp, #0x110
+    ret
+"""
+        hitlog = f"""
+    adrp  x14, #{cpage}
+    add   x14, x14, #{clo + 8}
+    ldr   w15, [x14]
+    add   w15, w15, #1
+    str   w15, [x14]
+    and   w9, w15, #0x7f
+    cmp   w9, #1
+    b.ne  nolog1
+    mov   w9, #20000
+    cmp   w15, w9
+    b.ge  nolog1
+    adr   x0, fmt_hit
+    mov   x1, x8
+    mov   x2, x12
+    mov   w9, #1000
+    scvtf s5, w9
+    fmul  s5, s8, s5
+    fcvtzs w3, s5
+    bl    logsub
+nolog1:
+"""
+        alog = f"""
+    adrp  x9, #{cpage}
+    add   x9, x9, #{clo + 4}
+    ldr   w14, [x9]
+    cmp   w14, #120
+    b.ge  noalog
+    add   w14, w14, #1
+    str   w14, [x9]
+    adr   x0, fmt_anim
+    ldr   w1, [x13, #8]
+    fcvtzs w2, s4
+    mov   w3, w8
+    bl    logsub
+noalog:
+"""
+        strs = """
+tag:
+    .asciz "P3VEH"
+fmt_act:
+    .asciz "action type=%d ped=%llx"
+fmt_enter9:
+    .asciz "enter9 ped=%llx veh=%llx seatx=%d mode=%d"
+fmt_enter17:
+    .asciz "enter17 ped=%llx veh=%llx seatx=%d mode=%d"
+fmt_hit:
+    .asciz "builder clip10 F-1=%d mode=%d steer*1000=%d"
+fmt_anim:
+    .asciz "anim mode=%d frame=%d F-1=%d"
+    .balign 16
+"""
+    else:
+        dlog = f"""
+dlog:
+    ldrb  w8, [x20, #0x151]
+    b     #{DBACK}
+"""
+        logsub = hitlog = alog = ""
+        strs = """
+    .balign 16
+"""
     return f"""
 hook:
     sub   x9, x20, x22
@@ -51,11 +233,12 @@ hook:
     str   d6, [sp, #32]
     ldr   x9, [sp, #{0x1E8 + 48}]
     eor   x12, x9, x9, lsr #6
-    ubfx  x12, x12, #4, #4
+    ubfx  x12, x12, #4, #3
     adrp  x13, #{page}
     add   x13, x13, #{lo}
     add   x13, x13, x12, lsl #4
     ldr   w12, [x13, #8]
+{hitlog}
     cbz   w12, steer
     ldr   x15, [x13]
     mrs   x9, cntvct_el0
@@ -78,6 +261,7 @@ hook:
     b.ge  finish
     scvtf s6, w12
     fadd  s4, s4, s6
+{alog}
     b     emit
 finish:
     str   wzr, [x13, #8]
@@ -105,47 +289,30 @@ stock:
     b     #{BACK}
 segtab:
 {seg}
-enter:
-    stp   x29, x30, [sp, #-48]!
-    mov   x29, sp
-    stp   x19, x20, [sp, #16]
-    str   x21, [sp, #32]
-    bl    #{ATTACH}
-    ldr   x8, [x19, #0x648]
-    cbz   x8, e_done
-    ldr   s0, [x19, #0x650]
-    fcmp  s0, #0.0
-    mov   w9, #2
-    mov   w10, #1
-    csel  w9, w10, w9, lt
-    eor   x10, x19, x19, lsr #6
-    ubfx  x10, x10, #4, #4
-    adrp  x11, #{page}
-    add   x11, x11, #{lo}
-    add   x11, x11, x10, lsl #4
-    mrs   x12, cntvct_el0
-    str   x12, [x11]
-    str   w9, [x11, #8]
-e_done:
-    ldr   x21, [sp, #32]
-    ldp   x19, x20, [sp, #16]
-    ldp   x29, x30, [sp], #48
-    ret
+{enter_routine('enter9', ATTACH9)}
+{enter_routine('enter17', ATTACH17)}
+{dlog}
+{logsub}
+{strs}
 """
 
 
 def assemble(base):
     from keystone import Ks, KS_ARCH_ARM64, KS_MODE_LITTLE_ENDIAN
     ks = Ks(KS_ARCH_ARM64, KS_MODE_LITTLE_ENDIAN)
-    src = source(base)
+    src = source()
     enc, _ = ks.asm(src, base)
     code = bytes(enc)
-    labels, pc = {}, base          # every instruction is 4 bytes, a .word line holds two words
+    labels, pc = {}, base          # instructions are 4 bytes; .word lines hold n words; .asciz is len+1; .balign pads
     for line in src.strip().splitlines():
         t = line.strip()
         if not t: continue
         if t.endswith(':'): labels[t[:-1]] = pc; continue
-        pc += 4 * len(t[5:].split(',')) if t.startswith('.word') else 4
+        if t.startswith('.word'): pc += 4 * len(t[5:].split(','))
+        elif t.startswith('.asciz'): pc += len(t[t.index('"') + 1:t.rindex('"')]) + 1
+        elif t.startswith('.balign'):
+            n = int(t.split()[1]); pc += -(pc - base) % n
+        else: pc += 4
     assert pc - base == len(code), (pc - base, len(code))
     return code, labels
 
@@ -163,13 +330,14 @@ def patch_so(data):
     base = CAVE + filesz
     assert base % 16 == 0
     code, L = assemble(base)
-    code += b'\0' * (-len(code) % 16)     # the next patch appends to the cave and asserts 16-byte alignment
-    assert filesz + len(code) <= 0x3000 + 0x2000 + 0x4000, 'cave too large'
+    assert len(code) % 16 == 0                 # the next patch appends to the cave and asserts 16-byte alignment (.balign 16 at the end of the source)
     d += code
     struct.pack_into('<QQ', d, PHDR_NOTE + 32, filesz + len(code), filesz + len(code))
     put(d, HOOK, b_(HOOK, L['hook']))
-    put(d, ENTER_CALL, bl_(ENTER_CALL, L['enter']))
-    print('patch_vehicle_anim: car enter animation (ENTER_L / ENTER_R), %d bytes of cave' % len(code))
+    put(d, ENTER9, bl_(ENTER9, L['enter9']))
+    put(d, ENTER17, bl_(ENTER17, L['enter17']))
+    put(d, DISP, b_(DISP, L['dlog']))
+    print('patch_vehicle_anim: car enter animation (ENTER_L / ENTER_R, action types 9 and 0x11)%s, %d bytes of cave' % (', P3VEH logging' if LOG else '', len(code)))
     return bytes(d)
 
 

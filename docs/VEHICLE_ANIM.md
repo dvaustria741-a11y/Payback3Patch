@@ -19,3 +19,10 @@ Request: GTA V style get-in / get-out for every vehicle, and NPCs that walk back
 * Character heading and position pop to the vehicle frame when the clip starts (the character was walking up to the door).
 * Only cars that use seat clip 10. Bikes, trucks, boats, aircraft: unchanged.
 * EXIT clips are in the file but not played yet; the exit code path is not traced yet. NPC re-entry: not started.
+
+## Diagnostic build (P3VEH log lines, P3_VEH_LOG=0 turns them off)
+First test: the enter still looked like a teleport (screen recording). To find out which step does not run the patch logs to logcat (the game log file holds it):
+* `action type=N ped=...` : the action handler 0x1e8a10 saw an enter-type action (9, 12 or 17). Tells which type the steering-wheel / seat buttons create.
+* `enter9 ...` / `enter17 ...` : the hooked attach call ran. veh = vehicle pointer, seatx = ped+0x650 as int, mode 1 = left door clip, 2 = right door clip, 0 = not in a vehicle.
+* `builder clip10 F-1=212 ...` : the anim builder reached the seated-pose hook with the extended clip (F-1 must be 212; 15 would mean the animation file was not extended).
+* `anim mode=M frame=N` : the animation segment is being played (frames 16..78 left, 79..125 right).
