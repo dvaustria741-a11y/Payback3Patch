@@ -26,3 +26,8 @@ First test: the enter still looked like a teleport (screen recording). To find o
 * `enter9 ...` / `enter17 ...` : the hooked attach call ran. veh = vehicle pointer, seatx = ped+0x650 as int, mode 1 = left door clip, 2 = right door clip, 0 = not in a vehicle.
 * `builder clip10 F-1=212 ...` : the anim builder reached the seated-pose hook with the extended clip (F-1 must be 212; 15 would mean the animation file was not extended).
 * `anim mode=M frame=N` : the animation segment is being played (frames 16..78 left, 79..125 right).
+
+## Result of the diagnostic build (log of 2026-12-29)
+* The anim builder hook runs and the animation file is extended (`builder clip10 F-1=212`).
+* The animation plays (`anim mode=2 frame=79..`) but only for an NPC: `enter9` came from ped ...e3518, a type-9 action. The player's own enter never reached the type 9 / 17 calls; the player's action type is 12 (movement request, no attach). So the player enters through another caller of the attach function 0x351b0c (14 functions call it, several are spawn code).
+* Fix in this version: the attach function itself is wrapped (entry 0x351b0c). The wrapper checks whether the ped being attached is the local player (SLOT 0x2faf970 -> PEDTAB 0x2fb3b40 entry (+0xc2, or +0xc0 when 0xffff) -> object table) and, after the original returns, starts the ENTER clip for the player. The log line `attach caller=<static address> ped=.. player=1 seated=1` shows which caller the player's enter goes through (non-player attaches: first 40 only).

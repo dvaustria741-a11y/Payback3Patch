@@ -27,18 +27,89 @@ PHDR_NOTE = M.PHDR_NOTE
 CAVE = 0x5380000
 STATE = A(0x537de58) + 0xF00            # .bss zero page of patch_menu: radio 0x400.., camera 0x580, knife 0x600..0x700, helmet 0x700, wheel 0x768, trace 0x8a8..0xe00, health/minimap 0xe00..0xea8; 0xf00..0x1000 is free
 STATE_BYTES = 8 * 16                    # 8 entries of 16 bytes (hashed by the character pointer), then 4 log counters
-CNT = STATE + STATE_BYTES               # 4 log budget counters (dispatcher, anim, builder hits, spare)
-assert (CNT - A(0x537de58)) + 16 <= M.MEMSZ_ADD, 'vehicle anim state outside the zero page'
+CNT = STATE + STATE_BYTES               # 4 log budget counters (dispatcher, anim, builder hits, spare), then 2 (attach log: non-player, player), then the 32 byte SAVE slot
+SAVE = CNT + 32                         # wrapper state: [0] original return address, [8] 1 if the ped is the player, [16] ped pointer
+assert (SAVE - A(0x537de58)) + 32 <= M.MEMSZ_ADD, 'vehicle anim state outside the zero page'
 HOOK, HOOK_WORD, BACK, BACK_WORD = 0x1257f8, 0x1E202900, 0x1257FC, 0x1E220101    # fadd s0, s8, s0 / scvtf s1, w8
 ENTER9, ENTER9_WORD = 0x1E8B38, 0x9400010D                                       # bl 0x1e8f6c  (action type 9)
 ENTER17, ENTER17_WORD = 0x1E8BD4, 0x94000079                                     # bl 0x1e8db8  (action type 0x11)
 ATTACH9, ATTACH17 = 0x1E8F6C, 0x1E8DB8
 DISP, DISP_WORD, DBACK = 0x1E8A68, 0x39454688, 0x1E8A6C                          # ldrb w8, [x20, #0x151] (action type) / next instruction
+WRAP, WRAP_WORD, WRAPBACK = 0x351B0C, 0xD102C3FF, 0x351B10                       # attach function entry: sub sp, sp, #0xb0 (every caller goes through it)
 LOGPRINT = 0x5B7A40                                                              # PLT stub of __android_log_print
 SEGMENTS = [(16, 63), (79, 47), (126, 51), (177, 36)]                            # ENTER_L, ENTER_R, EXIT_L, EXIT_R (vehicle_clips.json)
 TOTAL = 213
-CHECKS = {HOOK: HOOK_WORD, BACK: BACK_WORD, ENTER9: ENTER9_WORD, ENTER17: ENTER17_WORD, DISP: DISP_WORD}
+CHECKS = {WRAP: WRAP_WORD, HOOK: HOOK_WORD, BACK: BACK_WORD, ENTER9: ENTER9_WORD, ENTER17: ENTER17_WORD, DISP: DISP_WORD}
 LOG = os.environ.get('P3_VEH_LOG', '1') != '0'     # diagnostic lines tagged P3VEH in logcat (the game log file holds logcat); rate limited
+
+
+WRAP_TEMPLATE = r'''
+wrap:
+    adrp  x16, #{spage}
+    add   x16, x16, #{slo}
+    str   x30, [x16]
+    adrp  x9, #0x5cd000
+    ldr   x9, [x9, #0xc98]
+    ldr   x13, [x9, w1, sxtw #3]
+    str   x13, [x16, #16]
+    str   wzr, [x16, #8]
+    cbz   x13, w_go
+    adrp  x10, #0x2faf000
+    ldrsw x10, [x10, #0x970]
+    cmp   x10, #15
+    b.hi  w_go
+    adrp  x11, #0x2fb3000
+    add   x11, x11, #0xb40
+    add   x11, x11, x10, lsl #8
+    ldrh  w12, [x11, #0xc2]
+    mov   w14, #0xffff
+    cmp   w12, w14
+    b.ne  w_id
+    ldrh  w12, [x11, #0xc0]
+w_id:
+    cmp   w12, #2048
+    b.hs  w_go
+    ldr   x12, [x9, x12, lsl #3]
+    cmp   x12, x13
+    cset  w12, eq
+    str   w12, [x16, #8]
+w_go:
+    adr   x30, post
+    sub   sp, sp, #0xb0
+    b     #{WRAPBACK}
+post:
+    adrp  x16, #{spage}
+    add   x16, x16, #{slo}
+    str   x0, [sp, #-16]!
+    ldr   x9, [x16, #16]
+    ldr   w14, [x16, #8]
+    cbz   x9, post_done
+    ldr   x10, [x9, #0x648]
+{postlog}    cbz   w14, post_done
+    cbz   x10, post_done
+    bl    startanim
+post_done:
+    ldr   x0, [sp], #16
+    adrp  x16, #{spage}
+    add   x16, x16, #{slo}
+    ldr   x30, [x16]
+    ret
+startanim:
+    ldr   s0, [x9, #0x650]
+    fcmp  s0, #0.0
+    mov   w10, #2
+    mov   w11, #1
+    csel  w10, w11, w10, lt
+    eor   x11, x9, x9, lsr #6
+    ubfx  x11, x11, #4, #3
+    adrp  x12, #{page}
+    add   x12, x12, #{lo}
+    add   x12, x12, x11, lsl #4
+    mrs   x13, cntvct_el0
+    str   x13, [x12]
+    str   w10, [x12, #8]
+    ret
+'''
 
 
 def enter_routine(name, attach):
@@ -89,13 +160,47 @@ def source():
     page, lo = STATE & ~0xFFF, STATE & 0xFFF
     cpage, clo = CNT & ~0xFFF, CNT & 0xFFF
     seg = '\n'.join('    .word %d, %d' % s for s in SEGMENTS)
+    spage, slo = SAVE & ~0xFFF, SAVE & 0xFFF
+    if LOG:
+        postlog = f"""    adrp  x11, #{cpage}
+    add   x11, x11, #{clo + 16}
+    cbnz  w14, pl_pl
+    ldr   w12, [x11]
+    cmp   w12, #40
+    b.ge  pl_skip
+    add   w12, w12, #1
+    str   w12, [x11]
+    b     pl_do
+pl_pl:
+    ldr   w12, [x11, #4]
+    cmp   w12, #100
+    b.ge  pl_skip
+    add   w12, w12, #1
+    str   w12, [x11, #4]
+pl_do:
+    adrp  x11, #0x5cd000
+    ldr   x12, [x16]
+    sub   x12, x12, x11
+    mov   w13, #0xd000
+    movk  w13, #0x5c, lsl #16
+    add   x12, x12, x13
+    adr   x0, fmt_att
+    mov   x1, x12
+    mov   x2, x9
+    mov   w3, w14
+    cmp   x10, #0
+    cset  w4, ne
+    bl    logsub
+pl_skip:
+"""
+    else:
+        postlog = ""
+    wrapcode = WRAP_TEMPLATE.format(spage=spage, slo=slo, page=page, lo=lo, WRAPBACK=WRAPBACK, postlog=postlog)
     if LOG:
         dlog = f"""
 dlog:
     ldrb  w8, [x20, #0x151]
     cmp   w8, #9
-    b.eq  dl_do
-    cmp   w8, #12
     b.eq  dl_do
     cmp   w8, #17
     b.ne  dl_out
@@ -209,6 +314,8 @@ fmt_hit:
     .asciz "builder clip10 F-1=%d mode=%d steer*1000=%d"
 fmt_anim:
     .asciz "anim mode=%d frame=%d F-1=%d"
+fmt_att:
+    .asciz "attach caller=%llx ped=%llx player=%d seated=%d"
     .balign 16
 """
     else:
@@ -289,6 +396,7 @@ stock:
     b     #{BACK}
 segtab:
 {seg}
+{wrapcode}
 {enter_routine('enter9', ATTACH9)}
 {enter_routine('enter17', ATTACH17)}
 {dlog}
@@ -337,7 +445,8 @@ def patch_so(data):
     put(d, ENTER9, bl_(ENTER9, L['enter9']))
     put(d, ENTER17, bl_(ENTER17, L['enter17']))
     put(d, DISP, b_(DISP, L['dlog']))
-    print('patch_vehicle_anim: car enter animation (ENTER_L / ENTER_R, action types 9 and 0x11)%s, %d bytes of cave' % (', P3VEH logging' if LOG else '', len(code)))
+    put(d, WRAP, b_(WRAP, L['wrap']))
+    print('patch_vehicle_anim: car enter animation (ENTER_L / ENTER_R, action types 9 and 0x11, player attach wrapper)%s, %d bytes of cave' % (', P3VEH logging' if LOG else '', len(code)))
     return bytes(d)
 
 
