@@ -123,6 +123,8 @@ mu.mem_write(BASE + 0x537e558 + 24, struct.pack('<I', 0)); mu.mem_write(ped + 0x
 assert struct.unpack('<I', bytes(mu.mem_read(BASE + 0x537e558 + 24, 4)))[0] == 0
 call(hud, VEH, 0)
 assert struct.unpack('<I', bytes(mu.mem_read(BASE + 0x537e558 + 24, 4)))[0] == 6, 'rider not found'      # ped object id 5 -> pedid 6
+# the same ped must also be found by hook_anim alone (state pedid 0, rider 0): ped.+0xa6c (seat) = 0
+mu.mem_write(ped + 0xa6c, b'\x00')
 # put-on animation: the player's ped learned on foot is HEAP+0x1000; seat clip (type info +0x4a2) 27 = first block
 fl = lambda a: struct.unpack('<f', bytes(mu.mem_read(a, 4)))[0]
 PH, WT = HEAP + 0x5000, HEAP + 0x5004
@@ -149,5 +151,13 @@ mu.mem_write(HEAP + 0x3000 + 0x4a2, b'\x0d'); NOW[0] = 9000; call(hud, VEH, 0)
 assert anim_call(ped) == 0
 mu.mem_write(HEAP + 0x3000 + 0x4a2, b'\x1c'); wi(0x5d6570, 1900); wi(0x5d6574, 350); call(hud, VEH, 0)
 assert anim_call(ped) == 1 and 33 / 8 - 0.01 <= fl(PH) <= (33 + 23) / 8 + 0.01, fl(PH)      # clip 28 = second block
+# the rider is found by hook_anim alone (its pool slot is not known / not in the table): hud sees the bike, the anim builder shows the ped
+mu.mem_write(BASE + 0x2faed38 + 5 * 8, struct.pack('<Q', 0)); mu.mem_write(BASE + 0x537e558 + 24, struct.pack('<I', 0))
+drive(1); mu.mem_write(HEAP + 0x3000 + 0x4a2, b'\x1b'); wi(0x5d6570, -1); wi(0x5d6574, -1); NOW[0] = 30000
+mu.mem_write(BASE + 0x537e558 + 8, struct.pack('<Q', 0))      # no stale state
+call(hud, VEH, 0); anim_call(ped)
+wi(0x5d6570, 1900); wi(0x5d6574, 350); call(hud, VEH, 0)
+assert anim_call(ped) == 1, 'animation for a rider found by hook_anim'
+mu.mem_write(BASE + 0x2faed38 + 5 * 8, struct.pack('<Q', ped))
 drive(0); call(hud, VEH, 0); assert anim_call(ped) == 0                    # off the bike: animation cancelled
 print('helmet test OK')

@@ -38,7 +38,7 @@ const volatile u32 cfg_vaddr = 0, cfg_next_hud = 0, cfg_next_tick = 0, cfg_next_
 #define AN_MS 900         /* length of the animation, ms */
 #define GIVE_NUM 1   /* gives back 1/4 of each loss (was 2/5, too strong) */
 #define GIVE_DEN 4
-typedef struct { u32 on; i32 last; u64 ped; i32 rfd, wfd; u32 pedid; i32 an_dir, an_blk; u64 an_ped, an_t0; u32 scan_id; u32 dbg_calls, dbg_hits; u64 dbg_ped[3]; } State;   /* pedid = (ped object id seen on foot) + 1, 0 = unknown */   /* rfd/wfd = pipe fds + 1 (0 = not created) */
+typedef struct { u32 on; i32 last; u64 ped; i32 rfd, wfd; u32 pedid; i32 an_dir, an_blk; u64 an_ped, an_t0; u32 scan_id; u64 veh, rider; u32 dbg_calls, dbg_hits; u64 dbg_ped[3]; } State;   /* pedid = (ped object id seen on foot) + 1, 0 = unknown */   /* rfd/wfd = pipe fds + 1 (0 = not created) */
 typedef void (*text_t)(i32, const char*, u32, i32, float, float);
 typedef void (*glyph_t)(u32, u32, float, float);   /* 0x24f004(id, abgr colour, x, y), as in tools/camera_btn/camera_btn.S */
 typedef float (*gdim_t)(u32);                       /* 0x24f6b4 glyph width / 0x24f6d8 glyph height */
@@ -94,14 +94,18 @@ static u64 player_ped(u64 b, volatile State* s) {
     return (p && kind_of(s, p) == 1) ? p : 0;
 }
 
-/* The rider when the game was loaded already on the bike (no ped id learned on foot): a ped object (type byte 1) whose vehicle pointer (ped+0x648, read by the game's camera selector 0x26bd6c)
- * is the bike's object. 24 pool slots are checked per frame (ids 0..511); the id is remembered in pedid. */
+/* The rider (the seat byte ped+0xa6c is 0 for the driver, see 0x3513bc) when the game was loaded already on the bike, so no ped id was learned on foot: a ped object (type byte 1) whose vehicle pointer
+ * (ped+0x648) is the bike's object. The object table PEDS has about 2048 entries; 48 are checked per frame, the id is remembered in pedid. hook_anim also looks at every ped it is called with. */
+static int is_rider(volatile State* s, u64 o, u64 veh) {
+    u64 q = 0; u8 seat = 1;
+    return o && o != veh && kind_of(s, o) == 1 && safe_read(s, (const void*)(o + 0x648), &q, 8) && q == veh && safe_read(s, (const void*)(o + 0xa6c), &seat, 1) && seat == 0;
+}
 static u64 find_rider(u64 b, volatile State* s, u64 veh) {
-    for (int n = 0; n < 24; n++) {
-        u32 id = (s->scan_id + (u32)n) & 511; u64 o = obj_of(b, s, id), q = 0;
-        if (o && o != veh && kind_of(s, o) == 1 && safe_read(s, (const void*)(o + 0x648), &q, 8) && q == veh) { s->pedid = id + 1; s->scan_id = id; return o; }
+    for (int n = 0; n < 48; n++) {
+        u32 id = (s->scan_id + (u32)n) & 2047; u64 o = obj_of(b, s, id);
+        if (is_rider(s, o, veh)) { s->pedid = id + 1; s->scan_id = id; return o; }
     }
-    s->scan_id = (s->scan_id + 24) & 511; return 0;
+    s->scan_id = (s->scan_id + 48) & 2047; return 0;
 }
 
 static int itoa_(char* o, int v) {
@@ -158,7 +162,7 @@ int __attribute__((section(".text.first"), noinline, used)) hook_hud(void* v0, v
         }
         /* put-on animation state: local ped object (from the ped id learned on foot), seat clip byte, the hook's counters and the last distinct ped pointers it was called with */
         {
-            u64 pd = player_ped(b, s); u8 s4a = 0;
+            u64 pd = player_ped(b, s); if (!pd) pd = s->rider; u8 s4a = 0;
             if (okb) safe_read(s, (const void*)(ti + 0x4a2), &s4a, 1);
             k = 0; buf[k++] = 'P'; buf[k++] = ':'; k += puthex(buf + k, pd); buf[k++] = ' '; k += put(buf + k, 'c', s4a); k += put(buf + k, 'i', (int)s->pedid); buf[k] = 0;
             text(0, buf, yc, 0, dx, yy + dy * 5.0f);
@@ -168,7 +172,7 @@ int __attribute__((section(".text.first"), noinline, used)) hook_hud(void* v0, v
         }
     }
 #endif
-    if (!flag) { s->on = 0; s->ped = 0; s->an_ped = 0; if (c0 != 0xffff && o0 && kind_of(s, o0) == 1) s->pedid = c0 + 1; return r; }
+    if (!flag) { s->veh = 0; s->rider = 0; s->on = 0; s->ped = 0; s->an_ped = 0; if (c0 != 0xffff && o0 && kind_of(s, o0) == 1) s->pedid = c0 + 1; return r; }
     /* bike test, measured in game: the vehicle's type info (object +0x18) has byte +0x41 == 0 (a vehicle; peds have 1) and byte +0x4a0 == 7 on both bikes (police, sport), 0 on a car */
     int seatclip = 0;     /* the driver's seat clip of this vehicle = byte +0x4a2 of its type info (see 0x35181c; 27 = police bike, 15 / 9 = cars) */
     {
@@ -176,7 +180,8 @@ int __attribute__((section(".text.first"), noinline, used)) hook_hud(void* v0, v
         int bike = o0 && safe_read(s, (const void*)(o0 + 0x18), &ti, 8) && ti >= 0x10000
                    && safe_read(s, (const void*)(ti + 0x41), &kind, 1) && kind == 0
                    && safe_read(s, (const void*)(ti + 0x4a0), &cls, 1) && cls == 7;
-        if (!bike) { s->on = 0; s->ped = 0; s->an_ped = 0; return r; }      /* the button exists only on a bike */
+        if (!bike) { s->veh = 0; s->rider = 0; s->on = 0; s->ped = 0; s->an_ped = 0; return r; }
+        if (s->veh != o0) { s->veh = o0; s->rider = 0; }                      /* a different bike: look for its rider again */      /* the button exists only on a bike */
         if (safe_read(s, (const void*)(ti + 0x4a2), &sc, 1)) seatclip = sc;
     }
     float x = W * 0.9425f, y = H * 0.343f;   /* right column, directly under the money; same x as the Camera button */
@@ -184,6 +189,7 @@ int __attribute__((section(".text.first"), noinline, used)) hook_hud(void* v0, v
     if (!(w > 1.0f && h > 1.0f)) { w = 100.0f; h = 100.0f; }
     /* the player's own ped (its object id was seen on foot; c0 is the vehicle's slot while driving); unknown when the game was loaded inside a vehicle */
     u64 p = player_ped(b, s);
+    if (!p && s->rider) { if (is_rider(s, s->rider, o0)) p = s->rider; else s->rider = 0; }
     if (!p) p = find_rider(b, s, o0);
     i32 tx = *(volatile i32*)(b + A_TX);
     if (tx >= 0) {
@@ -228,6 +234,7 @@ u32 __attribute__((noinline, used)) hook_anim(void* ped, float* ph, float* wt) {
     s->dbg_calls++; if (s->an_ped && (u64)ped == s->an_ped) s->dbg_hits++;
     if ((u64)ped != s->dbg_ped[0] && (u64)ped != s->dbg_ped[1] && (u64)ped != s->dbg_ped[2]) { s->dbg_ped[2] = s->dbg_ped[1]; s->dbg_ped[1] = s->dbg_ped[0]; s->dbg_ped[0] = (u64)ped; }
 #endif
+    if (s->veh && !s->rider && is_rider(s, (u64)ped, s->veh)) s->rider = (u64)ped;       /* the anim builder sees every ped: the one whose vehicle is the bike and whose seat is 0 */
     if (s->an_ped && (u64)ped == s->an_ped) {
         i64 dt = (i64)(now_ms() - s->an_t0);
         if (dt >= 0 && dt < AN_MS) {
