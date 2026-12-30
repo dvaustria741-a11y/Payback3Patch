@@ -28,8 +28,9 @@ CAVE = 0x5380000
 STATE = A(0x537de58) + 0xF00            # .bss zero page of patch_menu: radio 0x400.., camera 0x580, knife 0x600..0x700, helmet 0x700, wheel 0x768, trace 0x8a8..0xe00, health/minimap 0xe00..0xea8; 0xf00..0x1000 is free
 STATE_BYTES = 8 * 16                    # 8 entries of 16 bytes (hashed by the character pointer), then 4 log counters
 CNT = STATE + STATE_BYTES               # 4 log budget counters (dispatcher, anim, builder hits, spare), then 2 (attach log: non-player, player), then the 32 byte SAVE slot
-SAVE = CNT + 32                         # wrapper state: [0] original return address, [8] 1 if the ped is the player, [16] ped pointer
-assert (SAVE - A(0x537de58)) + 32 <= M.MEMSZ_ADD, 'vehicle anim state outside the zero page'
+SAVE = CNT + 32                         # wrapper state (96 bytes): [0] original return address, [8] player flag mask, [16] ped pointer, [24] seat id, [32..44) seat record x y z (vehicle local),
+                                        # [48..60) ped position before the attach, [60..72) vehicle position before the attach
+assert (SAVE - A(0x537de58)) + 96 <= M.MEMSZ_ADD, 'vehicle anim state outside the zero page'
 HOOK, HOOK_WORD, BACK, BACK_WORD = 0x1257f8, 0x1E202900, 0x1257FC, 0x1E220101    # fadd s0, s8, s0 / scvtf s1, w8
 ENTER9, ENTER9_WORD = 0x1E8B38, 0x9400010D                                       # bl 0x1e8f6c  (action type 9)
 ENTER17, ENTER17_WORD = 0x1E8BD4, 0x94000079                                     # bl 0x1e8db8  (action type 0x11)
@@ -55,6 +56,48 @@ wrap:
     str   x13, [x16, #16]
     str   wzr, [x16, #8]
     cbz   x13, w_go
+    str   xzr, [x16, #32]
+    str   xzr, [x16, #40]
+    ldr   x10, [x0, #0x18]
+    ldr   w11, [x10, #0x2c]
+    cmp   w11, #1
+    b.lt  w_seatdone
+    ldr   w12, [x10, #0x14]
+    adrp  x14, #0x30ac000
+    ldr   x14, [x14, #0x4e8]
+    mov   w15, #0x54
+    umaddl x14, w12, w15, x14
+    add   x14, x14, #0x28
+    add   w11, w11, #1
+w_sl:
+    ldurh w12, [x14, #-0x28]
+    cmp   w2, w12
+    b.eq  w_sf
+    sub   w11, w11, #1
+    add   x14, x14, #0x54
+    cmp   w11, #1
+    b.gt  w_sl
+    b     w_seatdone
+w_sf:
+    ldr   s0, [x14, #0x1c]
+    str   s0, [x16, #32]
+    ldr   s0, [x14, #0x20]
+    str   s0, [x16, #36]
+    ldr   s0, [x14, #0x24]
+    str   s0, [x16, #40]
+w_seatdone:
+    ldr   s0, [x13, #0x1cc]
+    str   s0, [x16, #48]
+    ldr   s0, [x13, #0x1d0]
+    str   s0, [x16, #52]
+    ldr   s0, [x13, #0x1d4]
+    str   s0, [x16, #56]
+    ldr   s0, [x0, #0x1cc]
+    str   s0, [x16, #60]
+    ldr   s0, [x0, #0x1d0]
+    str   s0, [x16, #64]
+    ldr   s0, [x0, #0x1d4]
+    str   s0, [x16, #68]
     mov   w15, wzr
     adrp  x10, #0x2faf000
     ldrsw x10, [x10, #0x970]
@@ -118,7 +161,7 @@ post_done:
     ldr   x30, [x16]
     ret
 startanim:
-    ldr   s0, [x9, #0x650]
+    ldr   s0, [x16, #32]
     fcmp  s0, #0.0
     mov   w10, #2
     mov   w11, #1
@@ -137,9 +180,15 @@ startanim:
 
 def enter_routine(name, attach):
     page, lo = STATE & ~0xFFF, STATE & 0xFFF
+    spage, slo = SAVE & ~0xFFF, SAVE & 0xFFF
     log = ""
     if LOG:
-        log = f"""    ldr   s0, [x19, #0x650]
+        log = f"""    adrp  x9, #{spage}
+    add   x9, x9, #{slo}
+    ldr   s0, [x9, #32]
+    mov   w5, #100
+    scvtf s1, w5
+    fmul  s0, s0, s1
     fcvtzs w3, s0
     adr   x0, fmt_{name}
     mov   x1, x19
@@ -157,7 +206,9 @@ def enter_routine(name, attach):
     mov   w21, wzr
     ldr   x20, [x19, #0x648]
     cbz   x20, {name}_log
-    ldr   s0, [x19, #0x650]
+    adrp  x9, #{spage}
+    add   x9, x9, #{slo}
+    ldr   s0, [x9, #32]
     fcmp  s0, #0.0
     mov   w9, #2
     mov   w10, #1
@@ -182,6 +233,28 @@ def enter_routine(name, attach):
 def source():
     page, lo = STATE & ~0xFFF, STATE & 0xFFF
     cpage, clo = CNT & ~0xFFF, CNT & 0xFFF
+    if LOG:
+        sublog = f"""    stp   x14, x15, [sp, #-16]!
+    adrp  x14, #{cpage}
+    add   x14, x14, #{clo + 12}
+    ldr   w15, [x14]
+    cmp   w15, #30
+    b.ge  h_nolog
+    add   w15, w15, #1
+    str   w15, [x14]
+    str   x9, [sp, #-16]!
+    mov   w14, #0x18
+    udiv  x14, x9, x14
+    adr   x0, fmt_sub
+    mov   x1, x14
+    mov   x2, x12
+    bl    logsub
+    ldr   x9, [sp], #16
+h_nolog:
+    ldp   x14, x15, [sp], #16
+"""
+    else:
+        sublog = ""
     seg = '\n'.join('    .word %d, %d' % s for s in SEGMENTS)
     spage, slo = SAVE & ~0xFFF, SAVE & 0xFFF
     if LOG:
@@ -219,6 +292,53 @@ pl_do:
     scvtf s1, w5
     fmul  s0, s0, s1
     fcvtzs w5, s0
+    bl    logsub
+    mov   w5, #100
+    scvtf s7, w5
+    ldr   s0, [x16, #32]
+    fmul  s0, s0, s7
+    fcvtzs w1, s0
+    ldr   s0, [x16, #36]
+    fmul  s0, s0, s7
+    fcvtzs w2, s0
+    ldr   s0, [x16, #40]
+    fmul  s0, s0, s7
+    fcvtzs w3, s0
+    ldr   w4, [x16, #24]
+    adr   x0, fmt_seatrec
+    bl    logsub
+    ldr   s0, [x9, #0x650]
+    fmul  s0, s0, s7
+    fcvtzs w1, s0
+    ldr   s0, [x9, #0x654]
+    fmul  s0, s0, s7
+    fcvtzs w2, s0
+    ldr   s0, [x9, #0x658]
+    fmul  s0, s0, s7
+    fcvtzs w3, s0
+    adr   x0, fmt_loc
+    bl    logsub
+    ldr   s0, [x16, #48]
+    fmul  s0, s0, s7
+    fcvtzs w1, s0
+    ldr   s0, [x16, #52]
+    fmul  s0, s0, s7
+    fcvtzs w2, s0
+    ldr   s0, [x16, #56]
+    fmul  s0, s0, s7
+    fcvtzs w3, s0
+    adr   x0, fmt_pped
+    bl    logsub
+    ldr   s0, [x16, #60]
+    fmul  s0, s0, s7
+    fcvtzs w1, s0
+    ldr   s0, [x16, #64]
+    fmul  s0, s0, s7
+    fcvtzs w2, s0
+    ldr   s0, [x16, #68]
+    fmul  s0, s0, s7
+    fcvtzs w3, s0
+    adr   x0, fmt_pveh
     bl    logsub
 pl_skip:
 """
@@ -344,6 +464,16 @@ fmt_hit:
     .asciz "builder clip10 F-1=%d mode=%d steer*1000=%d"
 fmt_anim:
     .asciz "anim mode=%d frame=%d F-1=%d"
+fmt_sub:
+    .asciz "builder: clip %d replaced by the car seat clip while entering (mode %d)"
+fmt_seatrec:
+    .asciz "seat record x100=%d y100=%d z100=%d seat=%d"
+fmt_loc:
+    .asciz "ped local pos after attach x100=%d y100=%d z100=%d"
+fmt_pped:
+    .asciz "before attach: ped pos x100=%d y100=%d z100=%d"
+fmt_pveh:
+    .asciz "before attach: vehicle pos x100=%d y100=%d z100=%d"
 fmt_att:
     .asciz "attach caller=%llx ped=%llx flag=%x seat=%d x100=%d"
     .balign 16
@@ -360,6 +490,26 @@ dlog:
 """
     return f"""
 hook:
+    ldr   x9, [sp, #0x1e8]
+    eor   x12, x9, x9, lsr #6
+    ubfx  x12, x12, #4, #3
+    adrp  x13, #{page}
+    add   x13, x13, #{lo}
+    add   x13, x13, x12, lsl #4
+    ldr   w12, [x13, #8]
+    cbz   w12, h_chk
+    sub   x9, x20, x22
+    cmp   x9, #0xf0
+    b.eq  h_chk
+    cmp   x9, #0x210
+    b.hi  h_chk
+    cmp   x9, #0xf0
+    b.lo  h_chk
+{sublog}    add   x20, x22, #0xf0
+    ldr   w8, [x20, #4]
+    sub   w8, w8, #1
+    ldr   x10, [x20, #0x10]
+h_chk:
     sub   x9, x20, x22
     cmp   x9, #0xf0
     b.ne  stock
