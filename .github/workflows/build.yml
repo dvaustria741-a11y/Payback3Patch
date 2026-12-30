@@ -21,6 +21,10 @@ on:
         description: "Diagnostic: draw trace of the PAUSE screen (open the pause map, tap a pin, Resume: yellow lines on screen show which code draws each icon / text). Use out_tag trace"
         type: boolean
         default: false
+      hud_trace_vehicle:
+        description: "Diagnostic: draw trace of the VEHICLE HUD (get in a vehicle: yellow lines on screen show which code draws each element). Use out_tag trace"
+        type: boolean
+        default: false
       merge_single_apk:
         description: Also merge the signed splits into one APK (optional, untested)
         type: boolean
@@ -101,8 +105,9 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASS: ${{ secrets.KEY_PASSWORD }}
           P3_NATIVE_RES: ${{ github.event.inputs.native_res == 'true' && '1' || '0' }}
-          P3_TRACE: ${{ github.event.inputs.hud_trace == 'true' && '1' || '0' }}
-          P3_LAYOUT: ${{ github.event.inputs.hud_trace == 'true' && '0' || '1' }}
+          P3_TRACE: ${{ (github.event.inputs.hud_trace == 'true' || github.event.inputs.hud_trace_vehicle == 'true') && '1' || '0' }}
+          P3_TRACE_MODE: ${{ github.event.inputs.hud_trace_vehicle == 'true' && 'vehicle' || 'pause' }}
+          P3_LAYOUT: ${{ (github.event.inputs.hud_trace == 'true' || github.event.inputs.hud_trace_vehicle == 'true') && '0' || '1' }}
           P3_INDIRECT_FULL: ${{ github.event.inputs.indirect_full == 'true' && '1' || '0' }}
         run: |
           scripts/build.sh input/*.apks

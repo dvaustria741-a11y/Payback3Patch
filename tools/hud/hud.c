@@ -284,8 +284,13 @@ static int hexs(char* o, u64 v) { int n = 0, k = 0; char t[16]; if (!v) t[n++] =
 static void trace_show(u64 b) {
     TTrc* t = (TTrc*)(b + TRC); u32 n = t->n;
     float W = *(volatile float*)(b + A_RW), H = *(volatile float*)(b + A_RH);
+    int vehicle = *(volatile u8*)(b + IN_VEHICLE);
+    if (t->pad == 1 && !vehicle) return;             /* a table from the vehicle trace mode is only shown in the vehicle */
+    if (t->pad == 1) { if (!(W > 200.0f && H > 200.0f)) return; goto show; }
     t->paused = 0;                                   /* the on-foot HUD is drawn again: the pause screen is closed, the next "Resume" starts a new table */
     if (!n || n > 46 || !(W > 200.0f && H > 200.0f)) return;
+show:
+    if (n > 46) return;
     for (u32 i = 0; i < n; i++) {
         const TEnt* e = &t->e[i]; char buf[64]; int k = 0;
         buf[k++] = "TGSFHPL?"[e->kind & 7]; buf[k++] = ' '; k += hexs(buf + k, e->off); buf[k++] = ' ';

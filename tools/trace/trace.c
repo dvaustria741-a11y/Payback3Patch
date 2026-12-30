@@ -8,6 +8,9 @@
  * kind 0 text (string = x1, x/y = s0, s1), 1 glyph (id = w0, x/y = s0, s1), 2 scaled glyph (id = w0, x0 y0 x1 y1 = s0..s3), 3 glyph 0x24f8b8 (w0 = id, x/y = s0, s1). */
 typedef unsigned int u32; typedef unsigned long u64; typedef unsigned char u8; typedef unsigned short u16;
 const volatile u32 cfg_vaddr = 0;
+const volatile u32 cfg_mode = 0;     /* 0: draws while the pause screen is open (default); 1: vehicle HUD mode, every draw of the HUD while in a vehicle (patch_trace.py, P3_TRACE_MODE=vehicle) */
+#define IN_VEHICLE 0x537e3d8ul
+#define TEXT_FN 0x22f308ul
 #define A_RW 0x2ac5db8ul
 #define A_RH 0x2ac5dbcul
 #define TRC 0x537e700ul
@@ -23,12 +26,17 @@ void trace_log(u32 kind, u64 lr, u64 a0, u64 a1, u64 a2, u64 a3, float s0, float
     u64 off = lr - b;
     if (off >= 0x5380000ul) return;                  /* our own draws (the patch cave) */
     Trc* t = (Trc*)(b + TRC);
-    if (kind == 0) {
+    int veh = 0;
+    if (cfg_mode == 1) {                              /* vehicle HUD mode: whole screen, no pause logic; the text function's own per-character glyph calls are skipped */
+        if (!*(volatile u8*)(b + IN_VEHICLE) || (off >= TEXT_FN && off < TEXT_FN + 0xc00ul)) return;
+        veh = 1; t->pad = 1; t->paused = 0;
+    }
+    if (kind == 0 && !veh) {
         const char* p = (const char*)a1;
         if ((u64)p > 0x10000 && p[0] == 'R' && p[1] == 'e' && p[2] == 's' && p[3] == 'u' && p[4] == 'm' && p[5] == 'e' && p[6] == 0 && !t->paused) { t->n = 0; t->tot = 0; t->paused = 1; }
     }
-    if (!t->paused) return;
-    if (s1 < H * 0.16f || (kind == 0 && s0 > W * 0.75f)) return;
+    if (!veh && !t->paused) return;
+    if (!veh && (s1 < H * 0.16f || (kind == 0 && s0 > W * 0.75f))) return;
     Ent* e = 0;
     t->tot++;
     for (u32 i = 0; i < t->n && i < NENT; i++) if (t->e[i].kind == kind && t->e[i].off == (u32)off) { e = &t->e[i]; break; }

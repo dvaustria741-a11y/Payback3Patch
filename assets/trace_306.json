@@ -8,10 +8,11 @@
   "disp5": 688,
   "disp0": 108,
   "tramp2": 232,
+  "cfg_mode": 1608,
   "tramp4": 464,
   "disp2": 340,
   "disp1": 224,
-  "cfg_vaddr": 1628,
+  "cfg_vaddr": 1604,
   "ret3": 460,
   "disp6": 804,
   "tramp5": 580,
@@ -23,6 +24,6 @@
   "ret0": 112,
   "disp3": 456
  },
- "size": 1632,
- "sha1": "1bd57b90d375273a274bdfcd2e5ef59a0ccfaf09"
+ "size": 1616,
+ "sha1": "9964ebc6f49bd657060b46c0494bcdbfe271b78d"
 }

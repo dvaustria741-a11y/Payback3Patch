@@ -34,6 +34,7 @@ def patch_so(data):
     at = 0x5380000 + size; sym = meta['sym']
     assert at % 16 == 0 and size + len(code) <= CAVE_LIMIT, 'code cave full'
     struct.pack_into('<I', code, sym['cfg_vaddr'], at + sym['cfg_vaddr'])
+    struct.pack_into('<I', code, sym['cfg_mode'], 1 if os.environ.get('P3_TRACE_MODE', 'pause') == 'vehicle' else 0)   # 1 = vehicle HUD mode: every draw while in a vehicle
     for k, fn in enumerate(FUNCS):
         assert not (w(d, fn) >> 24) & 0x1f == 0x10 and (w(d, fn) >> 26) not in (5, 0x25), 'first instruction is PC-relative'
         struct.pack_into('<I', code, sym['disp%d' % k], w(d, fn))                         # displaced first instruction
