@@ -42,7 +42,7 @@ def root_tr(an, n, tt):
     return np.zeros(3) if t is None else t
 
 
-def build(A, an, name, speed=SPEED):
+def build(A, an, name, speed=SPEED, flat=True):
     st = G.gta_world(an['IDLE_stance'], 0, False); sg = G.game_stand(A)
     spos, sq = sg
     P, Q, R = [], [], []      # game pos, quats, root offset (GTA m, chained)
@@ -89,6 +89,12 @@ def build(A, an, name, speed=SPEED):
             rs[:, a] = np.convolve(x, g, mode='valid')
         u = np.linspace(0, 1, len(rel))[:, None]
         rel = rs + (rel[0] - rs[0]) * (1 - u) + (rel[-1] - rs[-1]) * u
+    # progress profile of the horizontal path (1 = at the door ... 0 = in the seat for ENTER; 0 ... 1 for EXIT); the game moves the whole character from the real
+    # door to the seat along this profile (patch_vehicle_anim.py), so the clip itself keeps only the vertical root motion when flat=True
+    hxy = np.linalg.norm(rel[:, :2], axis=1)
+    prof = hxy / max(hxy[0 if name.startswith('ENTER') else -1], 1e-6)
+    if flat:
+        rel[:, 0] = 0; rel[:, 1] = 0
     for t in range(len(P)):
         P[t][1] = spos[1]
         W = L.fk2(A.parent, P[t], Q[t])[2]
@@ -100,7 +106,7 @@ def build(A, an, name, speed=SPEED):
     else:
         for b in range(33): Q[0, b] = seat_q[b]
         P[0] = sp[0].copy()
-    return P, Q
+    return P, Q, prof
 
 
 if __name__ == '__main__':
@@ -108,7 +114,7 @@ if __name__ == '__main__':
     out = sys.argv[3]; os.makedirs(out, exist_ok=True)
     info = {}
     for name in SEQ:
-        P, Q = build(A, an, name)
+        P, Q, prof = build(A, an, name)
         data = L.enc_clip(A, P, Q, FPS)
         nf = struct.unpack('<H', data[:2])[0]
         assert len(data) == 4 + 396 * nf
@@ -119,13 +125,14 @@ if __name__ == '__main__':
         if len(sys.argv) > 4:
             os.makedirs(sys.argv[4], exist_ok=True)
             import vehview as V
-            V.sheet(A, P, Q, os.path.join(sys.argv[4], name + '.png'), name)
+            P2, Q2, _ = build(A, an, name, flat=False)     # previews show the real path
+            V.sheet(A, P2, Q2, os.path.join(sys.argv[4], name + '.png'), name)
     # extended car-seat clip (slot 10): the 16 stock steering frames first (the builder plays frame (steer + 0.5) * 15 of them, so normal driving is unchanged),
     # then ENTER_L, ENTER_R, EXIT_L, EXIT_R. scripts/patch_vehicle_anim.py picks the segment by time.
     sp, sq, _ = A.clip(SEAT_CLIP)
     EP, EQ = [sp], [sq]; seg = {}; at = len(sp)
     for name in ('ENTER_L', 'ENTER_R', 'EXIT_L', 'EXIT_R'):
-        P, Q = build(A, an, name); EP.append(P); EQ.append(Q); seg[name] = {'base': at, 'count': len(P)}; at += len(P)
+        P, Q, prof = build(A, an, name); EP.append(P); EQ.append(Q); seg[name] = {'base': at, 'count': len(P), 'profile_u8': [int(round(float(np.clip(x, 0, 1)) * 255)) for x in prof]}; at += len(P)
     EP, EQ = np.concatenate(EP), np.concatenate(EQ)
     ext = L.enc_clip(A, EP, EQ, FPS)
     assert len(ext) == 4 + 396 * at
